@@ -472,6 +472,7 @@ void ZoominatorController::showDialog()
 void ZoominatorController::rebuildRuntimeHooks()
 {
 	camRt.ringUnavailable = false;
+	resetSpotlight();
 	refreshFrame();
 	refreshCamRing();
 	ensureSoundSources();
@@ -633,6 +634,7 @@ void ZoominatorController::onTick()
 
 	checkAutoIdle();
 	updateTilt();
+	easeSpotlight();
 
 	if (pendingFit && !zoomActive.load(std::memory_order_acquire) &&
 	    !pendingFinish.load(std::memory_order_acquire)) {

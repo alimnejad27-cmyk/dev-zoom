@@ -314,17 +314,15 @@ void ZoominatorController::applyItemTransforms(const ViewTransform &tf, const Cu
 			if (focus.showWhenNotZoomed) {
 				/* Stays fully on and only the radius eases between the two sizes. */
 				const double idleS = focusIdleScale();
-				const double rad =
-					(double)coneRadius(focus.idleRadius) +
-					((double)coneRadius(focus.radius) - (double)coneRadius(focus.idleRadius)) * ttA;
-				const double softK = idleS + (1.0 - idleS) * ttA;
+				const double softK = idleS + (focusZoomScale() - idleS) * ttA;
+				const double rad = (double)coneRadius(focus.radius) * softK;
 				zoominator_blur::setParams(state.blurFilter, cxSrc, cySrc, (float)rad / shown,
 							   (float)(coneSoftness() * softK) / shown, blurSrc,
 							   on ? 1.0f : 0.0f);
 			} else {
 				zoominator_blur::setParams(state.blurFilter, cxSrc, cySrc,
-							   (float)coneRadius(focus.radius) / shown,
-							   (float)coneSoftness() / shown, blurSrc,
+							   (float)(coneRadius(focus.radius) * focusZoomScale()) / shown,
+							   (float)(coneSoftness() * focusZoomScale()) / shown, blurSrc,
 							   on ? (float)ttA : 0.0f);
 			}
 		}

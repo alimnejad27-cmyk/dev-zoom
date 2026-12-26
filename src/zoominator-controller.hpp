@@ -253,6 +253,17 @@ public:
 		/* The radius given to the blur, in pixels of the blurred source. Its 48 samples stay smooth up to 12. */
 		float blurRadius() const { return 12.0f * (float)blurPct / 100.0f; }
 	} focus;
+	/* Ctrl+Shift+wheel resizes the spotlight while recording, separately for the zoomed and the unzoomed view.
+	 * A passing change on top of the settings: applying them puts it back. The graphics thread reads the atomics
+	 * (the focus blur); the targets and the rest belong to the main thread. */
+	struct SpotResize {
+		std::atomic<float> zoomed{1.0f}, idle{1.0f}; /* shown now, easing towards the targets */
+		float zoomedTarget = 1.0f, idleTarget = 1.0f;
+	} spot;
+	bool resizeSpotlight(int steps); /* false: nothing to resize here, leave the wheel alone */
+	void easeSpotlight();
+	void resetSpotlight();
+	double focusZoomScale() const { return spot.zoomed.load(); }
 	/* Automatic mode only: zoom in (and stay zoomed) / zoom out on demand. */
 	QString manualZoomInSequence;
 	QString manualZoomOutSequence;
