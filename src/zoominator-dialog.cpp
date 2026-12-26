@@ -1252,21 +1252,6 @@ void ZoominatorDialog::buildFocusSection(QWidget *page, QVBoxLayout *lay)
 		auto *h = new QHBoxLayout(row);
 		h->setContentsMargins(0, 0, 0, 0);
 		h->setSpacing(6);
-		editFocusToggle = new QKeySequenceEdit(row);
-		editFocusToggle->setToolTip(T("Dialog.FocusToggleHotkeyTooltip"));
-		auto *clear = new QPushButton(T("Dialog.Clear"), row);
-		QKeySequenceEdit *e = editFocusToggle;
-		connect(clear, &QPushButton::clicked, this, [e]() { e->setKeySequence(QKeySequence()); });
-		h->addWidget(editFocusToggle, 1);
-		h->addWidget(clear);
-		lay->addWidget(mkField(T("Dialog.FocusToggleHotkey"), row));
-		lay->addSpacing(6);
-	}
-	{
-		auto *row = new QWidget(page);
-		auto *h = new QHBoxLayout(row);
-		h->setContentsMargins(0, 0, 0, 0);
-		h->setSpacing(6);
 		editFocusOn = new QKeySequenceEdit(row);
 		editFocusOn->setToolTip(T("Dialog.FocusOnHotkeyTooltip"));
 		auto *clear = new QPushButton(T("Dialog.Clear"), row);
@@ -2115,7 +2100,6 @@ void ZoominatorDialog::loadFromController()
 		editFollowToggleHotkey->setKeySequence(QKeySequence(c.followToggleHotkeySequence));
 		editManualZoomIn->setKeySequence(QKeySequence(c.manualZoomInSequence));
 		editManualZoomOut->setKeySequence(QKeySequence(c.manualZoomOutSequence));
-		editFocusToggle->setKeySequence(QKeySequence(c.focusToggleSequence));
 		editFocusOn->setKeySequence(QKeySequence(c.focusOnSequence));
 		editFocusOff->setKeySequence(QKeySequence(c.focusOffSequence));
 	}
@@ -2352,7 +2336,6 @@ void ZoominatorDialog::applyToController()
 	c.followToggleHotkeySequence = editFollowToggleHotkey->keySequence().toString(QKeySequence::NativeText);
 	c.manualZoomInSequence = editManualZoomIn->keySequence().toString(QKeySequence::NativeText);
 	c.manualZoomOutSequence = editManualZoomOut->keySequence().toString(QKeySequence::NativeText);
-	c.focusToggleSequence = editFocusToggle->keySequence().toString(QKeySequence::NativeText);
 	c.focusOnSequence = editFocusOn->keySequence().toString(QKeySequence::NativeText);
 	c.focusOffSequence = editFocusOff->keySequence().toString(QKeySequence::NativeText);
 

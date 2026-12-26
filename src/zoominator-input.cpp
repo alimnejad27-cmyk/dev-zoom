@@ -319,11 +319,6 @@ LRESULT CALLBACK ZoominatorController::kb_hook_proc(int nCode, WPARAM wParam, LP
 				 g_ctl->manualZoomOutBinding.shift, g_ctl->manualZoomOutBinding.win)) {
 			g_ctl->manualZoomOut();
 		}
-		if (down && g_ctl->focusToggleBinding.valid && vk_matches(vk, g_ctl->focusToggleBinding.vk) &&
-		    mods_current(g_ctl->focusToggleBinding.ctrl, g_ctl->focusToggleBinding.alt,
-				 g_ctl->focusToggleBinding.shift, g_ctl->focusToggleBinding.win)) {
-			g_ctl->toggleFocusRuntime();
-		}
 		if (down && g_ctl->focusOnBinding.valid && vk_matches(vk, g_ctl->focusOnBinding.vk) &&
 		    mods_current(g_ctl->focusOnBinding.ctrl, g_ctl->focusOnBinding.alt, g_ctl->focusOnBinding.shift,
 				 g_ctl->focusOnBinding.win)) {
@@ -575,11 +570,6 @@ CGEventRef ZoominatorController::eventTapCallback(CGEventTapProxy proxy, CGEvent
 				 ctl->manualZoomOutBinding.shift, ctl->manualZoomOutBinding.win)) {
 			ctl->manualZoomOut();
 		}
-		if (down && ctl->focusToggleBinding.valid && vk_matches(keycode, ctl->focusToggleBinding.vk) &&
-		    mods_current(ctl->focusToggleBinding.ctrl, ctl->focusToggleBinding.alt,
-				 ctl->focusToggleBinding.shift, ctl->focusToggleBinding.win)) {
-			ctl->toggleFocusRuntime();
-		}
 		if (down && ctl->focusOnBinding.valid && vk_matches(keycode, ctl->focusOnBinding.vk) &&
 		    mods_current(ctl->focusOnBinding.ctrl, ctl->focusOnBinding.alt, ctl->focusOnBinding.shift,
 				 ctl->focusOnBinding.win)) {
@@ -802,11 +792,6 @@ void ZoominatorController::processXInput2Events()
 					 manualZoomOutBinding.shift, manualZoomOutBinding.win)) {
 				manualZoomOut();
 			}
-			if (down && focusToggleBinding.valid && vk_matches((int)sym, focusToggleBinding.vk) &&
-			    mods_current(focusToggleBinding.ctrl, focusToggleBinding.alt, focusToggleBinding.shift,
-					 focusToggleBinding.win)) {
-				toggleFocusRuntime();
-			}
 			if (down && focusOnBinding.valid && vk_matches((int)sym, focusOnBinding.vk) &&
 			    mods_current(focusOnBinding.ctrl, focusOnBinding.alt, focusOnBinding.shift,
 					 focusOnBinding.win)) {
@@ -944,15 +929,15 @@ bool ZoominatorController::triggerMatchesMouse(unsigned int msg, unsigned short 
 bool ZoominatorController::needsKeyboardHook() const
 {
 	return triggerType == "keyboard" || followToggleHkValid || manualZoomInBinding.valid ||
-	       manualZoomOutBinding.valid || focusToggleBinding.valid || focusOnBinding.valid ||
-	       focusOffBinding.valid || (triggerType == "auto" && autoOnTyping) || keys.enabled;
+	       manualZoomOutBinding.valid || focusOnBinding.valid || focusOffBinding.valid ||
+	       (triggerType == "auto" && autoOnTyping) || keys.enabled;
 }
 
 bool ZoominatorController::needsMouseHook() const
 {
 	/* The focus keys can switch the spotlight on later, and it is resized with the wheel. */
 	return triggerType == "mouse" || marker.enabled || wheelZoomEnabled || (triggerType == "auto" && autoOnClick) ||
-	       focus.enabled || focusToggleBinding.valid || focusOnBinding.valid;
+	       focus.enabled || focusOnBinding.valid;
 }
 
 void ZoominatorController::installHooks()

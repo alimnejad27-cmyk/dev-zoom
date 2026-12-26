@@ -315,7 +315,6 @@ void ZoominatorDialog::buildKeysTab()
 	addOwn("Reels.Keys.ZoomOut", editManualZoomOut, Qt::Key_Z);
 	addOwn("Reels.Keys.FocusOn", editFocusOn, Qt::Key_W);
 	addOwn("Reels.Keys.FocusOff", editFocusOff, Qt::Key_Q);
-	addOwn("Reels.Keys.FocusToggle", editFocusToggle, Qt::Key(0));
 	addOwn("Reels.Keys.Follow", editFollowToggleHotkey, Qt::Key_C);
 
 	/* Shows what is set now, without disturbing the box that is being typed into. */
