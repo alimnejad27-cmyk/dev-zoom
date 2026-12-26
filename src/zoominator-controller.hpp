@@ -131,7 +131,7 @@ public:
 	void rebuildRuntimeHooks();
 
 	QString screenKey;
-	/* Subtitles (zoominator-subtitles.cpp): made after each recording, by the built-in dictor-fa. */
+	/* Subtitles (zoominator-subtitles.cpp): made after each recording, with tools/stt. */
 	bool subtitlesAfterRecording = false;
 	int subtitleWordsPerLine = 5;
 	int subtitleLines = 1;

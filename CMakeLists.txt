@@ -118,5 +118,5 @@ target_sources(
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
 
 if(WIN32)
-  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/dictor-fa.cmake")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/stt.cmake")
 endif()
