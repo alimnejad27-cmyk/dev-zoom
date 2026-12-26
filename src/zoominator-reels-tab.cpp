@@ -125,6 +125,7 @@ void ZoominatorDialog::buildReelsTab()
 	lay->setContentsMargins(20, 16, 20, 20);
 	lay->setSpacing(12);
 	lay->addWidget(note(text("Reels.Intro"), page));
+	lay->addWidget(note(text("Reels.SpotWheel"), page));
 
 	/* Keeps the buttons true when a source is added or removed in OBS while the window is open. */
 	auto *timer = new QTimer(page);
