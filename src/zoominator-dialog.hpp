@@ -93,7 +93,6 @@ private:
 	QCheckBox *chkAutoZoomOut = nullptr;
 	QKeySequenceEdit *editManualZoomIn = nullptr;
 	QKeySequenceEdit *editManualZoomOut = nullptr;
-	QKeySequenceEdit *editFocusToggle = nullptr;
 	QKeySequenceEdit *editFocusOn = nullptr;
 	QKeySequenceEdit *editFocusOff = nullptr;
 

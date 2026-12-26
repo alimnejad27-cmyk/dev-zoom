@@ -289,7 +289,6 @@ void ZoominatorController::loadSettings()
 	cam.sourceName.clear();
 	manualZoomInSequence.clear();
 	manualZoomOutSequence.clear();
-	focusToggleSequence.clear();
 	sound.enabled = false;
 	for (int i = 0; i < kSoundSlots; ++i) {
 		sound.on[i] = true;
@@ -444,7 +443,6 @@ void ZoominatorController::loadSettings()
 			keys.ignoreQt.append(qk);
 	}
 	manualZoomOutSequence = getStr("manual_zoom_out_hotkey");
-	focusToggleSequence = getStr("focus_toggle_hotkey");
 	{
 		static const char *fileKeys[kSoundSlots] = {"sound_zoom_in_file", "sound_zoom_out_file",
 							    "sound_typing_file", "sound_click_file"};
@@ -968,7 +966,6 @@ void ZoominatorController::saveSettings()
 		obs_data_set_string(data, "key_display_ignore", ign.join(' ').toUtf8().constData());
 	}
 	obs_data_set_string(data, "manual_zoom_out_hotkey", manualZoomOutSequence.toUtf8().constData());
-	obs_data_set_string(data, "focus_toggle_hotkey", focusToggleSequence.toUtf8().constData());
 	obs_data_set_bool(data, "sound_enabled", sound.enabled);
 	obs_data_set_string(data, "sound_zoom_in_file", sound.file[0].toUtf8().constData());
 	obs_data_set_string(data, "sound_zoom_out_file", sound.file[1].toUtf8().constData());

@@ -155,11 +155,6 @@ void ZoominatorController::manualZoomOut()
 
 /* Focus hotkey: switch the spotlight on or off while recording. Not saved;
  * Apply (or restarting OBS) goes back to the checkbox in the Focus section. */
-void ZoominatorController::toggleFocusRuntime()
-{
-	setFocusRuntime(!focus.enabled);
-}
-
 void ZoominatorController::setFocusRuntime(bool on)
 {
 	if (shuttingDown)

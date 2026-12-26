@@ -267,7 +267,6 @@ public:
 	/* Automatic mode only: zoom in (and stay zoomed) / zoom out on demand. */
 	QString manualZoomInSequence;
 	QString manualZoomOutSequence;
-	QString focusToggleSequence;
 
 	static constexpr int kSoundSlots = 4;
 	/* Sound effects. Files the user picked are copied into the plugin's config folder (sounds/); empty means the
@@ -406,7 +405,6 @@ private:
 	/* Automatic mode: hotkeys that zoom in and hold, and zoom out and release. */
 	void manualZoomIn();
 	void manualZoomOut();
-	void toggleFocusRuntime();
 	void setFocusRuntime(bool on);
 	void beginAutoZoom();
 	void beginWheelZoomGesture();
@@ -806,7 +804,6 @@ private:
 	static HotkeyBinding makeHotkeyBinding(const QString &sequence);
 	HotkeyBinding manualZoomInBinding;
 	HotkeyBinding manualZoomOutBinding;
-	HotkeyBinding focusToggleBinding;
 	void typingLoopWatch();
 	QString effectiveSoundFile(int slot) const;
 	HotkeyBinding focusOnBinding;
