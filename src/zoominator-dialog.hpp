@@ -200,6 +200,8 @@ private:
 	QSpinBox *spFocusCone = nullptr;
 	QCheckBox *chkDebug = nullptr;
 	QCheckBox *chkSubtitles = nullptr;
+	class QSpinBox *spinSubtitleWords = nullptr;
+	class QSpinBox *spinSubtitleLines = nullptr;
 	QSpinBox *spCountdown = nullptr;
 	QCheckBox *chkCountdownDefault = nullptr;
 	QCheckBox *chkCursorRing = nullptr;

@@ -18,6 +18,7 @@ void signal_handler_disconnect(struct signal_handler *handler, const char *signa
 
 #include <QAbstractSpinBox>
 #include <QCheckBox>
+#include <QFormLayout>
 #include <QCloseEvent>
 #include <QColor>
 #include <QColorDialog>
@@ -1678,6 +1679,15 @@ void ZoominatorDialog::buildSubtitleSection(QWidget *page, QVBoxLayout *lay)
 	lay->addWidget(about);
 	lay->addSpacing(6);
 
+	auto *form = new QFormLayout;
+	spinSubtitleWords = new QSpinBox(page);
+	spinSubtitleWords->setRange(1, 20);
+	spinSubtitleLines = new QSpinBox(page);
+	spinSubtitleLines->setRange(1, 3);
+	form->addRow(T("Subtitles.WordsPerLine"), spinSubtitleWords);
+	form->addRow(T("Subtitles.Lines"), spinSubtitleLines);
+	lay->addLayout(form);
+
 	auto *forFile = new QPushButton(T("Subtitles.ForFile"), page);
 	auto *forRow = new QHBoxLayout;
 	forRow->addWidget(forFile);
@@ -1689,7 +1699,7 @@ void ZoominatorDialog::buildSubtitleSection(QWidget *page, QVBoxLayout *lay)
 			this, T("Subtitles.ForFile"), QString(),
 			QStringLiteral("Video / audio (*.mkv *.mp4 *.mov *.webm *.wav *.mp3 *.m4a)"));
 		if (!video.isEmpty())
-			zoominator_subtitles::open(video);
+			zoominator_subtitles::open(video, spinSubtitleWords->value(), spinSubtitleLines->value());
 	});
 	lay->addSpacing(10);
 }
@@ -2292,6 +2302,8 @@ void ZoominatorDialog::loadFromController()
 			w->setEnabled(c.cam.ringEnabled && c.cam.layoutEnabled);
 		chkDebug->setChecked(c.debug);
 		chkSubtitles->setChecked(c.subtitlesAfterRecording);
+		spinSubtitleWords->setValue(c.subtitleWordsPerLine);
+		spinSubtitleLines->setValue(c.subtitleLines);
 		spCountdown->setValue(c.countdown.sec);
 		chkCountdownDefault->setChecked(c.countdown.onDefaultRecord);
 		chkCursorRing->setChecked(c.cursorRing.enabled);
@@ -2474,6 +2486,8 @@ void ZoominatorDialog::applyToController()
 		c.marker.color = (uint32_t)btnMarkerColor->property("markerRgba").toUInt();
 	c.debug = chkDebug->isChecked();
 	c.subtitlesAfterRecording = chkSubtitles->isChecked();
+	c.subtitleWordsPerLine = spinSubtitleWords->value();
+	c.subtitleLines = spinSubtitleLines->value();
 	c.countdown.sec = spCountdown->value();
 	c.countdown.onDefaultRecord = chkCountdownDefault->isChecked();
 	c.cursorRing.enabled = chkCursorRing->isChecked();

@@ -16,10 +16,12 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QMainWindow>
+#include <QPlainTextEdit>
 #include <QPointer>
 #include <QProcess>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QStyledItemDelegate>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -28,12 +30,28 @@
 namespace zoominator_subtitles {
 namespace {
 
-constexpr int kMaxWords = 5; /* per line: a vertical video is narrow */
-constexpr int kMaxChars = 32;
 constexpr qint64 kPauseMs = 600;    /* a silence this long starts a new line */
 constexpr qint64 kShortestMs = 700; /* shorter lines cannot be read */
 
 QList<QPointer<QDialog>> windows;
+
+/* The table's own editor is a single line and would lose the break between two subtitle lines. */
+class LineEditor : public QStyledItemDelegate {
+public:
+	using QStyledItemDelegate::QStyledItemDelegate;
+	QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &, const QModelIndex &) const override
+	{
+		auto *edit = new QPlainTextEdit(parent);
+		edit->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		return edit;
+	}
+	/* Taller than its row, so that another line can be typed. */
+	void updateEditorGeometry(QWidget *editor, const QStyleOptionViewItem &option,
+				  const QModelIndex &) const override
+	{
+		editor->setGeometry(option.rect.adjusted(0, 0, 0, std::max(0, 72 - option.rect.height())));
+	}
+};
 
 QString text(const char *key)
 {
@@ -85,20 +103,21 @@ QList<Cue> parseSrt(const QString &srt)
 	return cues;
 }
 
-QList<Cue> intoLines(const QList<Cue> &words)
+QList<Cue> intoLines(const QList<Cue> &words, int perLine, int lines)
 {
 	static const QString ends = QStringLiteral(".!?\u061F");
+	perLine = std::max(perLine, 1);
+	const int most = perLine * std::max(lines, 1);
 	QList<Cue> out;
 	int count = 0;
 	for (const Cue &word : words) {
-		const bool fresh = out.isEmpty() || count >= kMaxWords || word.start - out.last().end > kPauseMs ||
-				   out.last().text.size() + 1 + word.text.size() > kMaxChars ||
+		const bool fresh = out.isEmpty() || count >= most || word.start - out.last().end > kPauseMs ||
 				   ends.contains(out.last().text.back());
 		if (fresh) {
 			out.append(word);
 			count = 1;
 		} else {
-			out.last().text += QLatin1Char(' ') + word.text;
+			out.last().text += QLatin1Char(count % perLine ? ' ' : '\n') + word.text;
 			out.last().end = word.end;
 			++count;
 		}
@@ -117,11 +136,15 @@ QString toSrt(const QList<Cue> &cues)
 	QString out;
 	int number = 0;
 	for (const Cue &cue : cues) {
-		if (cue.text.trimmed().isEmpty())
+		QStringList said;
+		for (const QString &line : cue.text.split(QLatin1Char('\n')))
+			if (!line.trimmed().isEmpty())
+				said << line.trimmed();
+		if (said.isEmpty())
 			continue; /* an emptied line is a removed line */
 		out += QStringLiteral("%1\n%2 --> %3\n%4\n\n")
 			       .arg(++number)
-			       .arg(stamp(cue.start), stamp(cue.end), cue.text.trimmed());
+			       .arg(stamp(cue.start), stamp(cue.end), said.join(QLatin1Char('\n')));
 	}
 	return out;
 }
@@ -134,7 +157,7 @@ QString programPath()
 	return program;
 }
 
-void open(const QString &video)
+void open(const QString &video, int perLine, int lines)
 {
 	auto *dialog = new QDialog(static_cast<QWidget *>(obs_frontend_get_main_window()));
 	windows.removeAll(nullptr);
@@ -153,6 +176,9 @@ void open(const QString &video)
 	table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
 	table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
 	table->verticalHeader()->hide();
+	table->setItemDelegateForColumn(1, new LineEditor(table));
+	/* Room for every line of a cue, also while it is being edited. */
+	table->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
 	lay->addWidget(table, 1);
 	auto *buttons = new QHBoxLayout;
 	auto *save = new QPushButton(text("Subtitles.Save"), dialog);
@@ -192,14 +218,15 @@ void open(const QString &video)
 	});
 	QObject::connect(
 		process, &QProcess::finished, dialog,
-		[process, table, status, save, cues, srtPath](int code, QProcess::ExitStatus how) {
+		[process, table, status, save, cues, srtPath, perLine, lines](int code, QProcess::ExitStatus how) {
 			if (how != QProcess::NormalExit || code != 0) {
 				const QString why = QString::fromUtf8(process->readAllStandardError()).trimmed();
 				status->setText(
 					text("Subtitles.Failed").arg(why.isEmpty() ? QString::number(code) : why));
 				return;
 			}
-			*cues = intoLines(parseSrt(QString::fromUtf8(process->readAllStandardOutput())));
+			*cues = intoLines(parseSrt(QString::fromUtf8(process->readAllStandardOutput())), perLine,
+					  lines);
 			if (cues->isEmpty()) {
 				status->setText(text("Subtitles.NoSpeech"));
 				return;
