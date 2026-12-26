@@ -301,8 +301,8 @@ void ZoominatorController::loadSettings()
 	sound.volume[2] = 60;
 	sound.volume[3] = 70;
 	sound.typingMode = QStringLiteral("tick");
-	focusOnSequence.clear();
-	focusOffSequence.clear();
+	focusOnSequence = QStringLiteral("Alt+W");
+	focusOffSequence = QStringLiteral("Alt+Q");
 	followMouseRuntimeEnabled = true;
 	followSpeed = 8.0;
 	centerCursorUntilEdge = true;
@@ -468,8 +468,11 @@ void ZoominatorController::loadSettings()
 		if (sound.typingMode != "loop")
 			sound.typingMode = "tick";
 	}
-	focusOnSequence = getStr("focus_on_hotkey");
-	focusOffSequence = getStr("focus_off_hotkey");
+	/* Unset keeps the default key; a key that was cleared is saved empty and stays so. */
+	if (obs_data_has_user_value(data, "focus_on_hotkey"))
+		focusOnSequence = getStr("focus_on_hotkey");
+	if (obs_data_has_user_value(data, "focus_off_hotkey"))
+		focusOffSequence = getStr("focus_off_hotkey");
 
 	/* `zoom_anchor` supersedes the `follow_mouse` boolean. Configs written by
 	 * older builds only have the boolean, so migrate it: following stays
