@@ -200,7 +200,6 @@ private:
 	QSpinBox *spFocusCone = nullptr;
 	QCheckBox *chkDebug = nullptr;
 	QCheckBox *chkSubtitles = nullptr;
-	class QLineEdit *editDictorPath = nullptr;
 	QSpinBox *spCountdown = nullptr;
 	QCheckBox *chkCountdownDefault = nullptr;
 	QCheckBox *chkCursorRing = nullptr;

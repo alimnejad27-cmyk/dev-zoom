@@ -20,7 +20,6 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QRegularExpression>
-#include <QStandardPaths>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -127,15 +126,15 @@ QString toSrt(const QList<Cue> &cues)
 	return out;
 }
 
-QString programPath(const QString &chosen)
+QString programPath()
 {
-	if (!chosen.trimmed().isEmpty())
-		return chosen.trimmed();
-	return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) +
-	       QStringLiteral("/Programs/dictor-fa/dictor-fa.exe");
+	char *path = obs_module_file("dictor-fa/dictor-fa.exe");
+	const QString program = QString::fromUtf8(path ? path : "");
+	bfree(path);
+	return program;
 }
 
-void open(const QString &video, const QString &chosenProgram)
+void open(const QString &video)
 {
 	auto *dialog = new QDialog(static_cast<QWidget *>(obs_frontend_get_main_window()));
 	windows.removeAll(nullptr);
@@ -179,9 +178,9 @@ void open(const QString &video, const QString &chosenProgram)
 					.arg(QDir::toNativeSeparators(srtPath)));
 	});
 
-	const QString program = programPath(chosenProgram);
-	if (!QFileInfo::exists(program)) {
-		status->setText(text("Subtitles.NoProgram").arg(QDir::toNativeSeparators(program)));
+	const QString program = programPath();
+	if (program.isEmpty()) {
+		status->setText(text("Subtitles.NoProgram"));
 		dialog->show();
 		return;
 	}

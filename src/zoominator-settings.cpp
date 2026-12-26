@@ -328,7 +328,6 @@ void ZoominatorController::loadSettings()
 		return v ? QString::fromUtf8(v) : QString();
 	};
 
-	dictorPath = getStr("dictor_path");
 	projectorScreenKey = getStr("projector_screen_key");
 	screenKey = getStr("screen_key");
 	if (screenKey.isEmpty())
@@ -923,7 +922,6 @@ void ZoominatorController::saveSettings()
 
 	obs_data_t *data = obs_data_create();
 	obs_data_set_string(data, "screen_key", screenKey.toUtf8().constData());
-	obs_data_set_string(data, "dictor_path", dictorPath.toUtf8().constData());
 	obs_data_set_string(data, "projector_screen_key", projectorScreenKey.toUtf8().constData());
 	obs_data_set_string(data, "hotkey", hotkeySequence.toUtf8().constData());
 	obs_data_set_string(data, "hotkey_mode", hotkeyMode.toUtf8().constData());

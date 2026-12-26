@@ -16,11 +16,11 @@ QList<Cue> parseSrt(const QString &srt);
 QList<Cue> intoLines(const QList<Cue> &words);
 QString toSrt(const QList<Cue> &cues);
 
-/* Where dictor-fa's installer puts it; `chosen` wins when it is not empty. */
-QString programPath(const QString &chosen);
+/* The copy of dictor-fa that is built into the plugin's data folder (cmake/dictor-fa.cmake). */
+QString programPath();
 
 /* Opens a window that transcribes `video`, lets the lines be corrected and saves them next to it as .srt. */
-void open(const QString &video, const QString &chosenProgram);
+void open(const QString &video);
 void closeAll();
 
 } // namespace zoominator_subtitles

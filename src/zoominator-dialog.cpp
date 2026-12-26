@@ -1678,20 +1678,6 @@ void ZoominatorDialog::buildSubtitleSection(QWidget *page, QVBoxLayout *lay)
 	lay->addWidget(about);
 	lay->addSpacing(6);
 
-	auto *row = new QHBoxLayout;
-	editDictorPath = new QLineEdit(page);
-	editDictorPath->setPlaceholderText(QDir::toNativeSeparators(zoominator_subtitles::programPath(QString())));
-	auto *browse = new QPushButton(T("Subtitles.Browse"), page);
-	row->addWidget(editDictorPath, 1);
-	row->addWidget(browse);
-	lay->addLayout(row);
-	connect(browse, &QPushButton::clicked, this, [this]() {
-		const QString file = QFileDialog::getOpenFileName(this, T("Subtitles.Browse"), QString(),
-								  QStringLiteral("dictor-fa (*.exe)"));
-		if (!file.isEmpty())
-			editDictorPath->setText(QDir::toNativeSeparators(file));
-	});
-
 	auto *forFile = new QPushButton(T("Subtitles.ForFile"), page);
 	auto *forRow = new QHBoxLayout;
 	forRow->addWidget(forFile);
@@ -1703,7 +1689,7 @@ void ZoominatorDialog::buildSubtitleSection(QWidget *page, QVBoxLayout *lay)
 			this, T("Subtitles.ForFile"), QString(),
 			QStringLiteral("Video / audio (*.mkv *.mp4 *.mov *.webm *.wav *.mp3 *.m4a)"));
 		if (!video.isEmpty())
-			zoominator_subtitles::open(video, editDictorPath->text());
+			zoominator_subtitles::open(video);
 	});
 	lay->addSpacing(10);
 }
@@ -2306,7 +2292,6 @@ void ZoominatorDialog::loadFromController()
 			w->setEnabled(c.cam.ringEnabled && c.cam.layoutEnabled);
 		chkDebug->setChecked(c.debug);
 		chkSubtitles->setChecked(c.subtitlesAfterRecording);
-		editDictorPath->setText(c.dictorPath);
 		spCountdown->setValue(c.countdown.sec);
 		chkCountdownDefault->setChecked(c.countdown.onDefaultRecord);
 		chkCursorRing->setChecked(c.cursorRing.enabled);
@@ -2489,7 +2474,6 @@ void ZoominatorDialog::applyToController()
 		c.marker.color = (uint32_t)btnMarkerColor->property("markerRgba").toUInt();
 	c.debug = chkDebug->isChecked();
 	c.subtitlesAfterRecording = chkSubtitles->isChecked();
-	c.dictorPath = editDictorPath->text().trimmed();
 	c.countdown.sec = spCountdown->value();
 	c.countdown.onDefaultRecord = chkCountdownDefault->isChecked();
 	c.cursorRing.enabled = chkCursorRing->isChecked();

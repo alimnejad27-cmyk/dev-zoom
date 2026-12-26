@@ -262,7 +262,7 @@ void ZoominatorController::frontendEventCallback(enum obs_frontend_event event, 
 		if (!video.isEmpty())
 			QTimer::singleShot(0, ctl, [ctl, video]() {
 				if (!ctl->shuttingDown)
-					zoominator_subtitles::open(video, ctl->dictorPath);
+					zoominator_subtitles::open(video);
 			});
 	}
 
