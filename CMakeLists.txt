@@ -87,6 +87,7 @@ target_sources(
     src/zoominator-keys.cpp
     src/zoominator-countdown.cpp
     src/zoominator-countdown.hpp
+    src/zoominator-quick-titles.cpp
     src/cam-ring-filter.cpp
     src/zoominator-camring.cpp
     src/zoominator-hotkeys.cpp

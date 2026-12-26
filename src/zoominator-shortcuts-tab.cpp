@@ -34,6 +34,7 @@ struct ObsAction {
 constexpr ObsAction kObsActions[] = {
 	{"zoominator.countdown_record", "Reels.Keys.Countdown", Qt::Key_9},
 	{"zoominator.pause_record", "Reels.Keys.Pause", Qt::Key_8},
+	{"zoominator.quick_titles", "Reels.Keys.QuickTitles", Qt::Key_7},
 	{"zoominator_titles.next", "Title.Next", Qt::Key_1},
 	{"zoominator_titles.previous", "Title.Previous", Qt::Key_2},
 	{"zoominator_titles.hide", "Title.Hide", Qt::Key_3},

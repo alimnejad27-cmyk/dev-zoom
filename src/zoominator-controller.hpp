@@ -516,7 +516,12 @@ private:
 public:
 	/* Countdown before recording (zoominator-countdown.cpp). Main thread only, except the hotkey id. */
 	void startCountdownRecording();
+	/* The quick titles window (zoominator-quick-titles.cpp). */
+	void toggleQuickTitles();
+	void closeQuickTitles();
+	static bool quickTitlesFocused();
 	obs_hotkey_id countdownHotkeyId = OBS_INVALID_HOTKEY_ID;
+	obs_hotkey_id quickTitlesHotkeyId = OBS_INVALID_HOTKEY_ID;
 	obs_hotkey_id pauseHotkeyId = OBS_INVALID_HOTKEY_ID;
 
 private:

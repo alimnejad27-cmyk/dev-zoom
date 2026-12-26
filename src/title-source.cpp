@@ -39,7 +39,7 @@ struct Style {
 	}
 };
 
-enum class Request { None, Next, Previous, First, Hide };
+enum class Request { None, Next, Previous, First, Hide, Rewind };
 
 struct Data {
 	obs_source_t *context = nullptr;
@@ -253,6 +253,11 @@ bool hideClicked(obs_properties_t *, obs_property_t *, void *data)
 	return false;
 }
 
+void rewindProc(void *data, calldata_t *)
+{
+	ask(static_cast<Data *>(data), Request::Rewind);
+}
+
 const char *getName(void *)
 {
 	return obs_module_text("Title.Name");
@@ -337,6 +342,7 @@ void *create(obs_data_t *settings, obs_source_t *source)
 						previousKey, d);
 	d->keys[2] =
 		obs_hotkey_register_source(source, "zoominator_titles.hide", obs_module_text("Title.Hide"), hideKey, d);
+	proc_handler_add(obs_source_get_proc_handler(source), "void rewind()", rewindProc, d);
 	update(d, settings);
 	return d;
 }
@@ -350,7 +356,11 @@ void tick(void *data, float seconds)
 		const Request request = d->request;
 		d->request = Request::None;
 		const int count = (int)d->titles.size();
-		if (request == Request::Hide) {
+		if (request == Request::Rewind) {
+			/* New titles: the next key starts from the first. */
+			d->shown = false;
+			d->index = -1;
+		} else if (request == Request::Hide) {
 			if (d->shown && d->leaving < 0.0)
 				d->leaving = 0.0;
 		} else if (request != Request::None && count > 0) {

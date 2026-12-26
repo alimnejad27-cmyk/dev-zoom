@@ -84,7 +84,7 @@ void ZoominatorController::onAutoActivity(bool typing)
 {
 	if (triggerType != "auto" || shuttingDown)
 		return;
-	if (autoSuspended || obs_window_is_foreground())
+	if (autoSuspended || obs_window_is_foreground() || quickTitlesFocused())
 		return;
 
 	const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
