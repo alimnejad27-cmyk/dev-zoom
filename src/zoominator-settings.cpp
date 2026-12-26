@@ -289,7 +289,6 @@ void ZoominatorController::loadSettings()
 	cam.sourceName.clear();
 	manualZoomInSequence.clear();
 	manualZoomOutSequence.clear();
-	focusToggleSequence.clear();
 	sound.enabled = false;
 	for (int i = 0; i < kSoundSlots; ++i) {
 		sound.on[i] = true;
@@ -301,6 +300,7 @@ void ZoominatorController::loadSettings()
 	sound.volume[2] = 60;
 	sound.volume[3] = 70;
 	sound.typingMode = QStringLiteral("tick");
+	focusToggleSequence = QStringLiteral("Alt+A");
 	focusOnSequence = QStringLiteral("Alt+W");
 	focusOffSequence = QStringLiteral("Alt+Q");
 	followMouseRuntimeEnabled = true;
@@ -444,7 +444,8 @@ void ZoominatorController::loadSettings()
 			keys.ignoreQt.append(qk);
 	}
 	manualZoomOutSequence = getStr("manual_zoom_out_hotkey");
-	focusToggleSequence = getStr("focus_toggle_hotkey");
+	if (obs_data_has_user_value(data, "focus_toggle_hotkey"))
+		focusToggleSequence = getStr("focus_toggle_hotkey");
 	{
 		static const char *fileKeys[kSoundSlots] = {"sound_zoom_in_file", "sound_zoom_out_file",
 							    "sound_typing_file", "sound_click_file"};
