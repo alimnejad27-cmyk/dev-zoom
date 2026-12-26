@@ -215,7 +215,7 @@ private:
 	QDoubleSpinBox *spKeyDisplaySec = nullptr;
 	QPushButton *btnKeyDisplayReset = nullptr;
 	QPushButton *btnKeyIgnoreAdd = nullptr;
-	QHBoxLayout *keyIgnoreChips = nullptr;
+	class QLayout *keyIgnoreChips = nullptr;
 	QList<int> keyIgnoreQt;
 	void rebuildKeyIgnoreChips();
 	QCheckBox *chkGuide = nullptr;

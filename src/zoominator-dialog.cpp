@@ -1,5 +1,6 @@
 #include "zoominator-dialog.hpp"
 #include "zoominator-controller.hpp"
+#include "flow-layout.hpp"
 
 #include <obs-module.h>
 #include <obs-frontend-api.h>
@@ -1563,10 +1564,10 @@ void ZoominatorDialog::buildKeyDisplaySection(QWidget *page, QVBoxLayout *lay)
 	ignoreRow->setSpacing(6);
 	auto *ignoreLabel = new QLabel(T("Dialog.KeyIgnore"), page);
 	ignoreLabel->setToolTip(T("Dialog.KeyIgnoreTooltip"));
-	ignoreRow->addWidget(ignoreLabel);
-	keyIgnoreChips = new QHBoxLayout;
+	ignoreRow->addWidget(ignoreLabel, 0, Qt::AlignTop);
+	keyIgnoreChips = new FlowLayout;
 	keyIgnoreChips->setSpacing(6);
-	ignoreRow->addLayout(keyIgnoreChips);
+	ignoreRow->addLayout(keyIgnoreChips, 1);
 	btnKeyIgnoreAdd = new QPushButton(page);
 	btnKeyIgnoreAdd->setIcon(strokeIcon(page, true));
 	btnKeyIgnoreAdd->setIconSize(QSize(14, 14));
@@ -1601,8 +1602,8 @@ void ZoominatorDialog::buildKeyDisplaySection(QWidget *page, QVBoxLayout *lay)
 		keyIgnoreQt.append(combined);
 		rebuildKeyIgnoreChips();
 	});
-	ignoreRow->addWidget(btnKeyIgnoreAdd);
-	ignoreRow->addStretch(1);
+	keyIgnoreChips->addWidget(btnKeyIgnoreAdd);
+	ignoreLabel->setMinimumHeight(btnKeyIgnoreAdd->height()); /* level with the first line of chips */
 	lay->addLayout(ignoreRow);
 	connect(chkKeyDisplay, &QCheckBox::toggled, this, [this](bool on) {
 		chkKeyDisplayAll->setEnabled(on);
@@ -1796,7 +1797,7 @@ static QIcon strokeIcon(const QWidget *w, bool plus)
 void ZoominatorDialog::rebuildKeyIgnoreChips()
 {
 	while (QLayoutItem *it = keyIgnoreChips->takeAt(0)) {
-		if (QWidget *w = it->widget()) {
+		if (QWidget *w = it->widget(); w && w != btnKeyIgnoreAdd) {
 			w->hide();
 			w->deleteLater(); /* may be called from the click of one of these very widgets */
 		}
@@ -1829,6 +1830,7 @@ void ZoominatorDialog::rebuildKeyIgnoreChips()
 		row->addWidget(remove);
 		keyIgnoreChips->addWidget(chip);
 	}
+	keyIgnoreChips->addWidget(btnKeyIgnoreAdd); /* always after the last key */
 }
 
 void ZoominatorDialog::populateSourcesTab()
