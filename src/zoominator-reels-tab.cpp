@@ -64,28 +64,6 @@ bool inCurrentScene(obs_source_t *source)
 	return found;
 }
 
-/* Adds the source to the current scene (the existing one, or a new one), keeping the split overlay highest. */
-void addToScene(const Item &item)
-{
-	obs_source_t *sceneSource = obs_frontend_get_current_scene();
-	obs_scene_t *scene = sceneSource ? obs_scene_from_source(sceneSource) : nullptr;
-	if (scene) {
-		obs_source_t *source = findSource(item.id);
-		if (!source)
-			source = obs_source_create(item.id, obs_module_text(item.name), nullptr, nullptr);
-		if (source && !find_scene_item_for_source(scene, source))
-			obs_scene_add(scene, source);
-		obs_source_release(source);
-
-		if (obs_source_t *split = findSource("zoominator_split_overlay")) {
-			if (obs_sceneitem_t *top = find_scene_item_for_source(scene, split))
-				obs_sceneitem_set_order(top, OBS_ORDER_MOVE_TOP);
-			obs_source_release(split);
-		}
-	}
-	obs_source_release(sceneSource);
-}
-
 void press(obs_source_t *source, const char *button)
 {
 	obs_properties_t *props = obs_source_properties(source);
@@ -117,6 +95,28 @@ QLabel *note(const QString &message, QWidget *parent)
 }
 
 } // namespace
+
+/* Adds the source to the current scene (the existing one, or a new one), keeping the split overlay highest. */
+void zoominator_add_to_current_scene(const char *id, const char *nameKey)
+{
+	obs_source_t *sceneSource = obs_frontend_get_current_scene();
+	obs_scene_t *scene = sceneSource ? obs_scene_from_source(sceneSource) : nullptr;
+	if (scene) {
+		obs_source_t *source = findSource(id);
+		if (!source)
+			source = obs_source_create(id, obs_module_text(nameKey), nullptr, nullptr);
+		if (source && !find_scene_item_for_source(scene, source))
+			obs_scene_add(scene, source);
+		obs_source_release(source);
+
+		if (obs_source_t *split = findSource("zoominator_split_overlay")) {
+			if (obs_sceneitem_t *top = find_scene_item_for_source(scene, split))
+				obs_sceneitem_set_order(top, OBS_ORDER_MOVE_TOP);
+			obs_source_release(split);
+		}
+	}
+	obs_source_release(sceneSource);
+}
 
 void ZoominatorDialog::buildReelsTab()
 {
@@ -154,7 +154,7 @@ void ZoominatorDialog::buildReelsTab()
 			test->setEnabled(here);
 		};
 		connect(add, &QPushButton::clicked, page, [item, refresh]() {
-			addToScene(item);
+			zoominator_add_to_current_scene(item.id, item.name);
 			refresh();
 		});
 		connect(settings, &QPushButton::clicked, page, [item]() {

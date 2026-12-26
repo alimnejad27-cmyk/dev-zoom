@@ -51,6 +51,13 @@
 
 #include "zoominator-dialog.hpp"
 
+/* zoominator-reels-tab.cpp */
+void zoominator_add_to_current_scene(const char *id, const char *nameKey);
+/* zoominator-input.cpp */
+quintptr zoominator_foreground_window();
+void zoominator_bring_to_front(quintptr window);
+void zoominator_hide_from_capture(quintptr window);
+
 #ifdef __linux__
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>

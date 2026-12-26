@@ -293,6 +293,10 @@ LRESULT CALLBACK ZoominatorController::kb_hook_proc(int nCode, WPARAM wParam, LP
 		if (!k || !(down || up))
 			return CallNextHookEx((HHOOK)g_ctl->keyboardHook, nCode, wParam, lParam);
 
+		/* Words typed into the quick titles window are not part of the video. */
+		if (ZoominatorController::quickTitlesFocused())
+			return CallNextHookEx((HHOOK)g_ctl->keyboardHook, nCode, wParam, lParam);
+
 		const int vk = (int)k->vkCode;
 
 		if (down && g_ctl->keys.enabled)
@@ -1107,3 +1111,41 @@ void ZoominatorController::uninstallHooks()
 /* The key display is only implemented for Windows. */
 void ZoominatorController::handleKeyForDisplay(int) {}
 #endif
+
+/* For a window of this plugin that a hotkey opens over another program. Windows only; elsewhere nothing happens. */
+quintptr zoominator_foreground_window()
+{
+#ifdef _WIN32
+	return reinterpret_cast<quintptr>(GetForegroundWindow());
+#else
+	return 0;
+#endif
+}
+
+void zoominator_bring_to_front(quintptr window)
+{
+#ifdef _WIN32
+	const HWND hwnd = reinterpret_cast<HWND>(window);
+	if (!hwnd || !IsWindow(hwnd))
+		return;
+	/* Windows lets only the program in front hand the keyboard over, so borrow its input queue. */
+	const DWORD front = GetWindowThreadProcessId(GetForegroundWindow(), nullptr);
+	const DWORD self = GetCurrentThreadId();
+	const bool attached = front && front != self && AttachThreadInput(self, front, TRUE);
+	SetForegroundWindow(hwnd);
+	if (attached)
+		AttachThreadInput(self, front, FALSE);
+#else
+	(void)window;
+#endif
+}
+
+void zoominator_hide_from_capture(quintptr window)
+{
+#ifdef _WIN32
+	/* WDA_EXCLUDEFROMCAPTURE; older Windows refuses it and the window is then recorded. */
+	SetWindowDisplayAffinity(reinterpret_cast<HWND>(window), 0x00000011);
+#else
+	(void)window;
+#endif
+}

@@ -176,6 +176,13 @@ static void pause_hotkey_cb(void *, obs_hotkey_id, obs_hotkey_t *, bool pressed)
 		obs_frontend_recording_pause(!obs_frontend_recording_paused());
 }
 
+static void quick_titles_hotkey_cb(void *data, obs_hotkey_id, obs_hotkey_t *, bool pressed)
+{
+	auto *ctl = static_cast<ZoominatorController *>(data);
+	if (pressed && ctl)
+		QMetaObject::invokeMethod(ctl, [ctl]() { ctl->toggleQuickTitles(); }, Qt::QueuedConnection);
+}
+
 static void countdown_save_cb(obs_data_t *saveData, bool saving, void *data)
 {
 	auto *ctl = static_cast<ZoominatorController *>(data);
@@ -184,6 +191,7 @@ static void countdown_save_cb(obs_data_t *saveData, bool saving, void *data)
 	const std::pair<const char *, obs_hotkey_id> keys[] = {
 		{"zoominator_countdown_hotkey", ctl->countdownHotkeyId},
 		{"zoominator_pause_hotkey", ctl->pauseHotkeyId},
+		{"zoominator_quick_titles_hotkey", ctl->quickTitlesHotkeyId},
 	};
 	for (const auto &[name, id] : keys) {
 		if (saving) {
@@ -206,12 +214,15 @@ void ZoominatorController::registerCountdownHotkey()
 		"zoominator.countdown_record", obs_module_text("Hotkey.StartCountdown"), countdown_hotkey_cb, this);
 	pauseHotkeyId = obs_hotkey_register_frontend("zoominator.pause_record",
 						     obs_module_text("Hotkey.PauseRecording"), pause_hotkey_cb, this);
+	quickTitlesHotkeyId = obs_hotkey_register_frontend(
+		"zoominator.quick_titles", obs_module_text("Hotkey.QuickTitles"), quick_titles_hotkey_cb, this);
 	obs_frontend_add_save_callback(countdown_save_cb, this);
 }
 
 void ZoominatorController::unregisterCountdownHotkey()
 {
 	cancelCountdown();
+	closeQuickTitles();
 	delete countdownRt.widget;
 	countdownRt.widget = nullptr;
 	if (countdownHotkeyId == OBS_INVALID_HOTKEY_ID)
@@ -219,6 +230,8 @@ void ZoominatorController::unregisterCountdownHotkey()
 	obs_frontend_remove_save_callback(countdown_save_cb, this);
 	obs_hotkey_unregister(countdownHotkeyId);
 	obs_hotkey_unregister(pauseHotkeyId);
+	obs_hotkey_unregister(quickTitlesHotkeyId);
 	countdownHotkeyId = OBS_INVALID_HOTKEY_ID;
 	pauseHotkeyId = OBS_INVALID_HOTKEY_ID;
+	quickTitlesHotkeyId = OBS_INVALID_HOTKEY_ID;
 }
