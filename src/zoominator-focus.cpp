@@ -3,6 +3,9 @@
 
 #include "zoominator-internal.hpp"
 
+/* Ctrl+Shift+wheel: one notch, and how far the spotlight can be resized. */
+static constexpr float kSpotStep = 1.1f, kSpotMin = 0.5f, kSpotMax = 2.5f;
+
 /* ---- Focus spotlight ------------------------------------------------------
  *
  * While zoomed, everything except a soft circle around the cursor is dimmed.
@@ -35,7 +38,6 @@ double ZoominatorController::focusImagePad() const
 	return std::min(2.6 * r + 4.0, 3000.0);
 }
 
-/* The spotlight not zoomed is the zoomed image scaled by this factor. */
 /* The spotlight is a flashlight beam: the light is brightest at the cursor and falls off continuously with
  * distance, L(d) = exp(-ln2 * (d / R)^p). R is where it has dropped to half, p how hard the edge is (2 is a
  * gentle, natural beam; more is a crisper disc).
@@ -80,9 +82,40 @@ int ZoominatorController::coneSoftness() const
 	return std::clamp(focus.softness, 0, 840);
 }
 
+/* The dim image holds the configured zoomed radius and is scaled to the size shown: by focusZoomScale() when zoomed
+ * and by this when not. */
 double ZoominatorController::focusIdleScale() const
 {
-	return (double)coneRadius(focus.idleRadius) / (double)coneRadius(focus.radius);
+	return (double)coneRadius(focus.idleRadius) / (double)coneRadius(focus.radius) * spot.idle.load();
+}
+
+bool ZoominatorController::resizeSpotlight(int steps)
+{
+	const bool zoomed = zoomedView();
+	if (!focus.enabled || (!zoomed && !focus.showWhenNotZoomed))
+		return false;
+	float &target = zoomed ? spot.zoomedTarget : spot.idleTarget;
+	target = std::clamp(target * std::pow(kSpotStep, (float)steps), kSpotMin, kSpotMax);
+	return true;
+}
+
+/* Main tick. */
+void ZoominatorController::easeSpotlight()
+{
+	const auto ease = [](std::atomic<float> &shown, float target) {
+		const float now = shown.load();
+		const float next = now + (target - now) * 0.25f;
+		shown = std::fabs(target - next) < 0.002f ? target : next;
+	};
+	ease(spot.zoomed, spot.zoomedTarget);
+	ease(spot.idle, spot.idleTarget);
+}
+
+void ZoominatorController::resetSpotlight()
+{
+	spot.zoomedTarget = spot.idleTarget = 1.0f;
+	spot.zoomed = 1.0f;
+	spot.idle = 1.0f;
 }
 
 void ZoominatorController::rebuildFocusImage(int canvasW, int canvasH)
@@ -100,7 +133,11 @@ void ZoominatorController::rebuildFocusImage(int canvasW, int canvasH)
 	const double pad = focusImagePad();
 	/* A smaller not-zoomed radius shrinks the whole image, so make it larger to
 	 * still cover the canvas after that. */
-	const double minScale = std::min(1.0, focusIdleScale());
+	const double configured = (double)coneRadius(focus.idleRadius) / (double)coneRadius(focus.radius);
+	double minScale = std::min(1.0, configured);
+	/* Room to shrink the spotlight while recording, made now so that the wheel never waits for a new image.
+	 * Not below a quarter: the image would grow without end. */
+	minScale = std::min(minScale, std::max(minScale * kSpotMin, 0.25));
 	const int w = std::max(8, (int)std::ceil((2.0 * canvasW + 2.0 * pad) / minScale / kFocusImageScale) + 2);
 	const int h = std::max(8, (int)std::ceil((2.0 * canvasH + 2.0 * pad) / minScale / kFocusImageScale) + 2);
 	const double radius = (double)coneRadius(focus.radius) / kFocusImageScale;
@@ -359,11 +396,12 @@ void ZoominatorController::updateFocus(obs_scene_t *scene, double x, double y, i
 	 * zoomed one (only when the spotlight is also shown when not zoomed). */
 	{
 		const double idleS = focusIdleScale();
-		double k = 1.0;
+		const double zoomS = focusZoomScale();
+		double k = zoomS;
 		if (idle)
 			k = idleS;
 		else if (focus.showWhenNotZoomed)
-			k = idleS + (1.0 - idleS) *
+			k = idleS + (zoomS - idleS) *
 					    (double)std::clamp(progress255 >= 0 ? progress255 : opacity255, 0, 255) /
 					    255.0;
 		vec2 sc{};
@@ -378,7 +416,7 @@ void ZoominatorController::updateFocus(obs_scene_t *scene, double x, double y, i
 	if (!obs_sceneitem_visible(item)) {
 		normalize_focus_scene_item(item);
 		vec2 sc2{};
-		sc2.x = sc2.y = (float)(kFocusImageScale * (idle ? focusIdleScale() : 1.0));
+		sc2.x = sc2.y = (float)(kFocusImageScale * (idle ? focusIdleScale() : focusZoomScale()));
 		obs_sceneitem_set_scale(item, &sc2);
 		placeFocusBelowOverlays(scene, item);
 		obs_sceneitem_set_visible(item, true);
@@ -454,7 +492,7 @@ void ZoominatorController::updateIdleBlur(bool on, bool cursorOk, float sx, floa
 		const float shown = std::max(0.0001f, (osx + osy) * 0.5f);
 		const float blurSrc = focus.blurRadius();
 		const double idleS = focusIdleScale();
-		zoominator_blur::setParams(b.filter, cxSrc, cySrc, (float)coneRadius(focus.idleRadius) / shown,
+		zoominator_blur::setParams(b.filter, cxSrc, cySrc, (float)(coneRadius(focus.radius) * idleS) / shown,
 					   (float)(coneSoftness() * idleS) / shown, blurSrc, 1.0f);
 	}
 }
@@ -551,7 +589,7 @@ void ZoominatorController::attachBlurFilters()
 				const float cySrc = (sy - state.orig.effectivePos.y) / osy + (float)state.orig.crop.top;
 				const float shown = std::max(0.0001f, (osx + osy) * 0.5f);
 				zoominator_blur::setParams(filter, cxSrc, cySrc,
-							   (float)coneRadius(focus.idleRadius) / shown,
+							   (float)(coneRadius(focus.radius) * focusIdleScale()) / shown,
 							   (float)(coneSoftness() * focusIdleScale()) / shown,
 							   focus.blurRadius(), 1.0f);
 			}

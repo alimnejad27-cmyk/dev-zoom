@@ -411,6 +411,14 @@ LRESULT CALLBACK ZoominatorController::mouse_hook_proc(int nCode, WPARAM wParam,
 				 wParam == WM_XBUTTONUP);
 		const unsigned short mouseData = (unsigned short)HIWORD(m->mouseData);
 
+		/* Ctrl+Shift + wheel resizes the focus spotlight, and nothing under the pointer scrolls. */
+		if (wParam == WM_MOUSEWHEEL && (GetAsyncKeyState(VK_CONTROL) & 0x8000) &&
+		    (GetAsyncKeyState(VK_SHIFT) & 0x8000) && !(GetAsyncKeyState(VK_MENU) & 0x8000)) {
+			const int delta = GET_WHEEL_DELTA_WPARAM(m->mouseData);
+			if (g_ctl->resizeSpotlight(delta > 0 ? 1 : -1))
+				return 1;
+		}
+
 		/* Modifier + mouse wheel zooms in and out. The hook swallows the wheel
 		 * notches while the chosen modifier is held, so the window under the
 		 * pointer does not scroll as well. */
@@ -942,7 +950,9 @@ bool ZoominatorController::needsKeyboardHook() const
 
 bool ZoominatorController::needsMouseHook() const
 {
-	return triggerType == "mouse" || marker.enabled || wheelZoomEnabled || (triggerType == "auto" && autoOnClick);
+	/* The focus keys can switch the spotlight on later, and it is resized with the wheel. */
+	return triggerType == "mouse" || marker.enabled || wheelZoomEnabled || (triggerType == "auto" && autoOnClick) ||
+	       focus.enabled || focusToggleBinding.valid || focusOnBinding.valid;
 }
 
 void ZoominatorController::installHooks()
