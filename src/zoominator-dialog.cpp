@@ -15,6 +15,7 @@ void signal_handler_disconnect(struct signal_handler *handler, const char *signa
 			       void (*callback)(void *, struct calldata *), void *data);
 }
 
+#include <QAbstractSpinBox>
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QColor>
@@ -62,6 +63,28 @@ static QString T(const char *key)
 {
 	return QString::fromUtf8(obs_module_text(key));
 }
+
+/* Scrolling a page must not change the settings the pointer passes over: a number, slider or list takes the mouse
+ * wheel only after it was clicked (or reached with Tab). Until then the wheel scrolls the page. */
+class WheelNeedsFocus final : public QObject {
+public:
+	using QObject::QObject;
+
+	void guard(QWidget *w)
+	{
+		w->setFocusPolicy(Qt::StrongFocus); /* the wheel alone must not give it the focus */
+		w->installEventFilter(this);
+	}
+
+	bool eventFilter(QObject *obj, QEvent *event) override
+	{
+		auto *w = qobject_cast<QWidget *>(obj);
+		if (event->type() != QEvent::Wheel || !w || w->hasFocus())
+			return false;
+		event->ignore(); /* goes on to the page */
+		return true;
+	}
+};
 
 namespace {
 /* A colour swatch button. While it is disabled (its owning option is off) it keeps exactly the shape of the enabled
@@ -204,6 +227,14 @@ ZoominatorDialog::ZoominatorDialog(QWidget *parent) : QDialog(parent)
 	setModal(false);
 
 	buildUi();
+
+	auto *wheel = new WheelNeedsFocus(this);
+	for (QAbstractSpinBox *w : findChildren<QAbstractSpinBox *>())
+		wheel->guard(w);
+	for (QSlider *w : findChildren<QSlider *>())
+		wheel->guard(w);
+	for (QComboBox *w : findChildren<QComboBox *>())
+		wheel->guard(w);
 
 	int width = 840;
 	int height = 640;
