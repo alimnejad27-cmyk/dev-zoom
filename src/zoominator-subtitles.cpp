@@ -1,4 +1,4 @@
-/* Subtitles after a recording: runs "dictor-fa transcribe" on the video as its own program, shows the lines for
+/* Subtitles after a recording: runs zoominator-stt (tools/stt) on the video as its own program, shows the lines for
  * correction and writes them as an .srt file beside the video. The video itself is never changed. */
 #include "zoominator-subtitles.hpp"
 #include "zoominator-internal.hpp"
@@ -151,7 +151,7 @@ QString toSrt(const QList<Cue> &cues)
 
 QString programPath()
 {
-	char *path = obs_module_file("dictor-fa/dictor-fa.exe");
+	char *path = obs_module_file("stt/zoominator-stt.exe");
 	const QString program = QString::fromUtf8(path ? path : "");
 	bfree(path);
 	return program;
@@ -253,8 +253,7 @@ void open(const QString &video, int perLine, int lines)
 		process->disconnect();
 		process->kill();
 	});
-	process->start(program, {QStringLiteral("transcribe"), QDir::toNativeSeparators(video),
-				 QStringLiteral("--lang"), QStringLiteral("fa"), QStringLiteral("--srt")});
+	process->start(program, {QDir::toNativeSeparators(video)});
 	dialog->show();
 	/* In case the next recording starts while this window is still open. */
 	zoominator_hide_from_capture((quintptr)dialog->winId());
