@@ -1,6 +1,7 @@
 /* Crash recovery: remembers original transforms so a crash mid-zoom can be undone. */
 
 #include "zoominator-internal.hpp"
+#include "zoominator-subtitles.hpp"
 #include <QApplication>
 #include <QWidget>
 
@@ -253,6 +254,17 @@ void ZoominatorController::frontendEventCallback(enum obs_frontend_event event, 
 	if (event == OBS_FRONTEND_EVENT_RECORDING_STARTING || event == OBS_FRONTEND_EVENT_STREAMING_STARTING ||
 	    event == OBS_FRONTEND_EVENT_VIRTUALCAM_STARTED)
 		ctl->hideGuideInAllScenes();
+
+	if (event == OBS_FRONTEND_EVENT_RECORDING_STOPPED && ctl->subtitlesAfterRecording) {
+		char *path = obs_frontend_get_last_recording();
+		const QString video = QString::fromUtf8(path ? path : "");
+		bfree(path);
+		if (!video.isEmpty())
+			QTimer::singleShot(0, ctl, [ctl, video]() {
+				if (!ctl->shuttingDown)
+					zoominator_subtitles::open(video, ctl->dictorPath);
+			});
+	}
 
 	/* Recording time for the status badge: pauses are not counted. */
 	if (event == OBS_FRONTEND_EVENT_RECORDING_STARTED || event == OBS_FRONTEND_EVENT_RECORDING_PAUSED ||

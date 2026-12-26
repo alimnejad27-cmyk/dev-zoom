@@ -113,6 +113,7 @@ constexpr double kNoMin = (double)std::numeric_limits<int>::min();
 constexpr double kNoMax = (double)std::numeric_limits<int>::max();
 
 constexpr ScalarSetting kScalarSettings[] = {
+	{"subtitles_after_recording", FIELD(subtitlesAfterRecording), nullptr, nullptr, nullptr, 0, 0, 1},
 	{"show_status_hud", FIELD(showStatusHud), nullptr, nullptr, nullptr, 0, 0, 1},
 	{"status_hud_corner", nullptr, FIELD(statusHudCorner), nullptr, nullptr, 1, 0, 3},
 	{"guide_enabled", FIELD(guide.enabled), nullptr, nullptr, nullptr, 0, 0, 1},
@@ -327,6 +328,7 @@ void ZoominatorController::loadSettings()
 		return v ? QString::fromUtf8(v) : QString();
 	};
 
+	dictorPath = getStr("dictor_path");
 	projectorScreenKey = getStr("projector_screen_key");
 	screenKey = getStr("screen_key");
 	if (screenKey.isEmpty())
@@ -921,6 +923,7 @@ void ZoominatorController::saveSettings()
 
 	obs_data_t *data = obs_data_create();
 	obs_data_set_string(data, "screen_key", screenKey.toUtf8().constData());
+	obs_data_set_string(data, "dictor_path", dictorPath.toUtf8().constData());
 	obs_data_set_string(data, "projector_screen_key", projectorScreenKey.toUtf8().constData());
 	obs_data_set_string(data, "hotkey", hotkeySequence.toUtf8().constData());
 	obs_data_set_string(data, "hotkey_mode", hotkeyMode.toUtf8().constData());

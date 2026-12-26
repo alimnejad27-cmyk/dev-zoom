@@ -72,6 +72,7 @@ private:
 	void buildKeyDisplaySection(QWidget *page, QVBoxLayout *lay);
 	void buildOutputScreenSection(QWidget *page, QVBoxLayout *lay);
 	void buildGuideSection(QWidget *page, QVBoxLayout *lay);
+	void buildSubtitleSection(QWidget *page, QVBoxLayout *lay);
 	void buildDeveloperSection(QWidget *page, QVBoxLayout *lay);
 	void buildPresetsTab();
 	void buildSourcesTab();
@@ -198,6 +199,8 @@ private:
 	QSpinBox *spFocusDim = nullptr;
 	QSpinBox *spFocusCone = nullptr;
 	QCheckBox *chkDebug = nullptr;
+	QCheckBox *chkSubtitles = nullptr;
+	class QLineEdit *editDictorPath = nullptr;
 	QSpinBox *spCountdown = nullptr;
 	QCheckBox *chkCountdownDefault = nullptr;
 	QCheckBox *chkCursorRing = nullptr;

@@ -1,6 +1,7 @@
 #include "zoominator-dialog.hpp"
 #include "zoominator-controller.hpp"
 #include "flow-layout.hpp"
+#include "zoominator-subtitles.hpp"
 
 #include <obs-module.h>
 #include <obs-frontend-api.h>
@@ -617,6 +618,7 @@ void ZoominatorDialog::buildRecordTab()
 	lay->setSpacing(0);
 
 	buildCountdownSection(page, lay);
+	buildSubtitleSection(page, lay);
 	buildStatusHudSection(page, lay);
 	buildSoundSection(page, lay);
 	buildGuideSection(page, lay);
@@ -1665,6 +1667,47 @@ void ZoominatorDialog::buildGuideSection(QWidget *page, QVBoxLayout *lay)
 	lay->addSpacing(10);
 }
 
+void ZoominatorDialog::buildSubtitleSection(QWidget *page, QVBoxLayout *lay)
+{
+	addSection(lay, T("Dialog.Section.Subtitles"));
+
+	chkSubtitles = new QCheckBox(T("Subtitles.AfterRecording"), page);
+	lay->addWidget(chkSubtitles);
+	auto *about = new QLabel(T("Subtitles.About"), page);
+	about->setWordWrap(true);
+	lay->addWidget(about);
+	lay->addSpacing(6);
+
+	auto *row = new QHBoxLayout;
+	editDictorPath = new QLineEdit(page);
+	editDictorPath->setPlaceholderText(QDir::toNativeSeparators(zoominator_subtitles::programPath(QString())));
+	auto *browse = new QPushButton(T("Subtitles.Browse"), page);
+	row->addWidget(editDictorPath, 1);
+	row->addWidget(browse);
+	lay->addLayout(row);
+	connect(browse, &QPushButton::clicked, this, [this]() {
+		const QString file = QFileDialog::getOpenFileName(this, T("Subtitles.Browse"), QString(),
+								  QStringLiteral("dictor-fa (*.exe)"));
+		if (!file.isEmpty())
+			editDictorPath->setText(QDir::toNativeSeparators(file));
+	});
+
+	auto *forFile = new QPushButton(T("Subtitles.ForFile"), page);
+	auto *forRow = new QHBoxLayout;
+	forRow->addWidget(forFile);
+	forRow->addStretch(1);
+	lay->addSpacing(6);
+	lay->addLayout(forRow);
+	connect(forFile, &QPushButton::clicked, this, [this]() {
+		const QString video = QFileDialog::getOpenFileName(
+			this, T("Subtitles.ForFile"), QString(),
+			QStringLiteral("Video / audio (*.mkv *.mp4 *.mov *.webm *.wav *.mp3 *.m4a)"));
+		if (!video.isEmpty())
+			zoominator_subtitles::open(video, editDictorPath->text());
+	});
+	lay->addSpacing(10);
+}
+
 void ZoominatorDialog::buildDeveloperSection(QWidget *page, QVBoxLayout *lay)
 {
 	addSection(lay, T("Dialog.Section.Developer"));
@@ -2262,6 +2305,8 @@ void ZoominatorDialog::loadFromController()
 				   (QWidget *)btnCamIdleTake, (QWidget *)btnCamZoomTake})
 			w->setEnabled(c.cam.ringEnabled && c.cam.layoutEnabled);
 		chkDebug->setChecked(c.debug);
+		chkSubtitles->setChecked(c.subtitlesAfterRecording);
+		editDictorPath->setText(c.dictorPath);
 		spCountdown->setValue(c.countdown.sec);
 		chkCountdownDefault->setChecked(c.countdown.onDefaultRecord);
 		chkCursorRing->setChecked(c.cursorRing.enabled);
@@ -2443,6 +2488,8 @@ void ZoominatorDialog::applyToController()
 	if (btnMarkerColor)
 		c.marker.color = (uint32_t)btnMarkerColor->property("markerRgba").toUInt();
 	c.debug = chkDebug->isChecked();
+	c.subtitlesAfterRecording = chkSubtitles->isChecked();
+	c.dictorPath = editDictorPath->text().trimmed();
 	c.countdown.sec = spCountdown->value();
 	c.countdown.onDefaultRecord = chkCountdownDefault->isChecked();
 	c.cursorRing.enabled = chkCursorRing->isChecked();
