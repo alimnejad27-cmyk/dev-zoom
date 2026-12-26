@@ -1,6 +1,7 @@
 /* Core: lifecycle, zoom state machine, per-frame tick and the zoom transform. */
 
 #include "zoominator-internal.hpp"
+#include "zoominator-subtitles.hpp"
 #include "edge-zone.hpp"
 #include "zoominator-hud.hpp"
 
@@ -411,6 +412,7 @@ void ZoominatorController::shutdown()
 	frameTimer.stop();
 	hudTimer.stop();
 	unregisterCountdownHotkey();
+	zoominator_subtitles::closeAll();
 	if (hud) {
 		delete hud;
 		hud = nullptr;

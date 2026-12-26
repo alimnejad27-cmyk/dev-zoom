@@ -88,6 +88,8 @@ target_sources(
     src/zoominator-countdown.cpp
     src/zoominator-countdown.hpp
     src/zoominator-quick-titles.cpp
+    src/zoominator-subtitles.cpp
+    src/zoominator-subtitles.hpp
     src/flow-layout.hpp
     src/cam-ring-filter.cpp
     src/zoominator-camring.cpp
@@ -114,3 +116,7 @@ target_sources(
 )
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
+
+if(WIN32)
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/dictor-fa.cmake")
+endif()

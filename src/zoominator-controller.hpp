@@ -131,6 +131,8 @@ public:
 	void rebuildRuntimeHooks();
 
 	QString screenKey;
+	/* Subtitles (zoominator-subtitles.cpp): made after each recording, by the built-in dictor-fa. */
+	bool subtitlesAfterRecording = false;
 	QString projectorScreenKey; /* screen where the OBS preview projector opens at OBS start (empty = off) */
 	QString hotkeySequence;
 	QString hotkeyMode;
