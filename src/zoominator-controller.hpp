@@ -133,6 +133,8 @@ public:
 	QString screenKey;
 	/* Subtitles (zoominator-subtitles.cpp): made after each recording, by the built-in dictor-fa. */
 	bool subtitlesAfterRecording = false;
+	int subtitleWordsPerLine = 5;
+	int subtitleLines = 1;
 	QString projectorScreenKey; /* screen where the OBS preview projector opens at OBS start (empty = off) */
 	QString hotkeySequence;
 	QString hotkeyMode;
