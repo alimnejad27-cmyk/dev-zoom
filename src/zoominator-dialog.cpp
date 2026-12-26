@@ -1591,18 +1591,17 @@ void ZoominatorDialog::buildKeyDisplaySection(QWidget *page, QVBoxLayout *lay)
 	lay->addLayout(keyDisplayRow);
 
 	/* Keys that the key display never shows: a row of chips (click one to remove it) and a "+" to add one. */
-	auto *ignoreRow = new QHBoxLayout;
-	ignoreRow->setSpacing(6);
 	auto *ignoreLabel = new QLabel(T("Dialog.KeyIgnore"), page);
 	ignoreLabel->setToolTip(T("Dialog.KeyIgnoreTooltip"));
-	ignoreRow->addWidget(ignoreLabel, 0, Qt::AlignTop);
+	lay->addWidget(ignoreLabel);
 	keyIgnoreChips = new FlowLayout;
-	keyIgnoreChips->setSpacing(6);
-	ignoreRow->addLayout(keyIgnoreChips, 1);
+	keyIgnoreChips->setSpacing(5);
 	btnKeyIgnoreAdd = new QPushButton(page);
 	btnKeyIgnoreAdd->setIcon(strokeIcon(page, true));
-	btnKeyIgnoreAdd->setIconSize(QSize(14, 14));
-	btnKeyIgnoreAdd->setFixedSize(36, 30);
+	btnKeyIgnoreAdd->setIconSize(QSize(12, 12));
+	/* The theme gives buttons a minimum size and padding larger than a chip. */
+	btnKeyIgnoreAdd->setStyleSheet(QStringLiteral("QPushButton { min-width: 0; min-height: 0; padding: 0; }"));
+	btnKeyIgnoreAdd->setFixedSize(30, 24);
 	btnKeyIgnoreAdd->setToolTip(T("Dialog.KeyIgnoreAddTooltip"));
 	connect(btnKeyIgnoreAdd, &QPushButton::clicked, this, [this]() {
 		QDialog ask(this);
@@ -1634,8 +1633,7 @@ void ZoominatorDialog::buildKeyDisplaySection(QWidget *page, QVBoxLayout *lay)
 		rebuildKeyIgnoreChips();
 	});
 	keyIgnoreChips->addWidget(btnKeyIgnoreAdd);
-	ignoreLabel->setMinimumHeight(btnKeyIgnoreAdd->height()); /* level with the first line of chips */
-	lay->addLayout(ignoreRow);
+	lay->addLayout(keyIgnoreChips);
 	connect(chkKeyDisplay, &QCheckBox::toggled, this, [this](bool on) {
 		chkKeyDisplayAll->setEnabled(on);
 		spKeyDisplaySize->setEnabled(on);
@@ -1834,22 +1832,33 @@ void ZoominatorDialog::rebuildKeyIgnoreChips()
 		}
 		delete it;
 	}
-	for (int key : keyIgnoreQt) {
+	/* Shown in order (digits before letters), whatever order they were added in. */
+	QList<int> keys = keyIgnoreQt;
+	std::sort(keys.begin(), keys.end(), [](int a, int b) {
+		const int keyA = a & ~Qt::KeyboardModifierMask, keyB = b & ~Qt::KeyboardModifierMask;
+		return keyA != keyB ? keyA < keyB : a < b;
+	});
+	for (int key : keys) {
 		const QString name = QKeySequence(key).toString(QKeySequence::NativeText);
-		/* A chip is a framed key name with its own small remove button; only that button removes the key. */
+		/* A chip is a small pill: the key name and its own cross; only the cross removes the key. */
 		auto *chip = new QFrame(this);
 		chip->setObjectName(QStringLiteral("keyIgnoreChip"));
-		chip->setStyleSheet(
-			QStringLiteral("#keyIgnoreChip { border: 1px solid #6e6e78; border-radius: 6px; }"));
+		chip->setStyleSheet(QStringLiteral(
+			"#keyIgnoreChip { border: 1px solid #55555f; border-radius: 12px; }"
+			"#keyIgnoreChip QPushButton { border: none; background: transparent; border-radius: 8px;"
+			" min-width: 0; min-height: 0; padding: 0; margin: 0; }"
+			"#keyIgnoreChip QPushButton:hover { background: #6e6e78; }"));
 		chip->setEnabled(chkKeyDisplay->isChecked());
+		chip->setFixedHeight(24);
 		auto *row = new QHBoxLayout(chip);
-		row->setContentsMargins(10, 2, 3, 2);
-		row->setSpacing(6);
+		row->setContentsMargins(10, 0, 4, 0);
+		row->setSpacing(4);
 		row->addWidget(new QLabel(name, chip));
 		auto *remove = new QPushButton(chip);
 		remove->setIcon(strokeIcon(this, false));
-		remove->setIconSize(QSize(12, 12));
-		remove->setFixedSize(24, 24);
+		remove->setIconSize(QSize(9, 9));
+		remove->setFixedSize(16, 16);
+		remove->setCursor(Qt::PointingHandCursor);
 		remove->setToolTip(T("Dialog.KeyIgnoreRemoveTooltip"));
 		connect(remove, &QPushButton::clicked, this, [this, key, name]() {
 			if (QMessageBox::question(this, T("Dialog.KeyIgnoreRemoveTitle"),
