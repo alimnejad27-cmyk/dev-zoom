@@ -47,10 +47,6 @@ void ZoominatorController::updateTilt()
 		bool same = items.size() == tiltRt.targets.size();
 		for (size_t i = 0; same && i < items.size(); ++i)
 			same = tiltRt.targets[i].item == items[i];
-		if (same) {
-			for (auto &t : tiltRt.targets)
-				obs_source_filter_set_order(t.target, t.filter, OBS_ORDER_MOVE_TOP);
-		}
 		if (!same) {
 			detachTilt();
 			for (obs_sceneitem_t *item : items) {
@@ -69,6 +65,12 @@ void ZoominatorController::updateTilt()
 	}
 	if (tiltRt.targets.empty())
 		return;
+
+	/* The turn must be the last filter applied: any filter drawn after it (the focus blur, added when a zoom
+	 * starts) renders it into the source's own rectangle and cuts the overscan off, leaving a black strip inside
+	 * the Frame. In libobs the "bottom" of the filter list is the last one applied. A no-op once in place. */
+	for (auto &t : tiltRt.targets)
+		obs_source_filter_set_order(t.target, t.filter, OBS_ORDER_MOVE_BOTTOM);
 
 	/* Where the mouse is on the selected screen, -1 (left / top) .. +1 (right / bottom). */
 	double nx = 0.0, ny = 0.0;
