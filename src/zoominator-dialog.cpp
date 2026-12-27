@@ -27,9 +27,12 @@ void signal_handler_disconnect(struct signal_handler *handler, const char *signa
 #include <QPainter>
 #include <QIcon>
 #include <QPixmap>
+#include <QPointer>
+#include <QPropertyAnimation>
 #include <QPalette>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QEasingCurve>
 #include <QFrame>
 #include <QGridLayout>
 #include <QGuiApplication>
@@ -56,8 +59,10 @@ void signal_handler_disconnect(struct signal_handler *handler, const char *signa
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTimer>
+#include <QVariantAnimation>
 #include <QVBoxLayout>
 #include <QString>
+#include <QStyle>
 
 #include <algorithm>
 #include <functional>
@@ -224,16 +229,99 @@ static QString friendlySourceKind(const QString &kind)
 	return kind;
 }
 
-/* An ignored-key chip that reports where it is being dragged, in its parent's coordinates. */
+/* The picture of a chip that has been picked up: a little bigger, with a shadow, floating over the dialog. It grows
+ * as it leaves its place and shrinks back while it settles into the new one. */
+class LiftedChip final : public QWidget {
+public:
+	static constexpr int kMargin = 16; /* room for the growth and the shadow */
+
+	LiftedChip(QWidget *chip, QWidget *over) : QWidget(over)
+	{
+		const qreal dpr = chip->devicePixelRatioF();
+		face = QPixmap(chip->size() * dpr);
+		face.setDevicePixelRatio(dpr);
+		face.fill(Qt::transparent);
+		chip->render(&face, QPoint(), QRegion(), QWidget::DrawChildren);
+		chipSize = chip->size();
+		setAttribute(Qt::WA_TransparentForMouseEvents);
+		resize(chipSize + QSize(2 * kMargin, 2 * kMargin));
+		grow.setDuration(130);
+		grow.setEasingCurve(QEasingCurve::OutBack);
+		connect(&grow, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
+			lift = v.toReal();
+			update();
+		});
+		animateLift(1.0);
+		show();
+		raise();
+	}
+
+	/* Flies to the chip's place (top left, in this widget's parent), then calls `done` and goes away. */
+	void settle(const QPoint &target, std::function<void()> done)
+	{
+		animateLift(0.0);
+		auto *fly = new QPropertyAnimation(this, "pos", this);
+		fly->setDuration(160);
+		fly->setEasingCurve(QEasingCurve::OutCubic);
+		fly->setEndValue(target - QPoint(kMargin, kMargin));
+		connect(fly, &QPropertyAnimation::finished, this, [this, done]() {
+			done();
+			deleteLater();
+		});
+		fly->start();
+	}
+
+protected:
+	void paintEvent(QPaintEvent *) override
+	{
+		QPainter p(this);
+		p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+		const qreal t = std::max(0.0, lift);
+		const QPointF mid(width() / 2.0, height() / 2.0 - 4.0 * t);
+		p.translate(mid);
+		p.scale(1.0 + 0.12 * t, 1.0 + 0.12 * t);
+		const QRectF pill(-chipSize.width() / 2.0, -chipSize.height() / 2.0, chipSize.width(),
+				  chipSize.height());
+		p.setPen(Qt::NoPen);
+		for (int i = 6; i > 0; --i) { /* soft shadow, falling further the higher it is */
+			p.setBrush(QColor(0, 0, 0, int(14 * std::min(t, 1.0))));
+			const QRectF r = pill.adjusted(-i, -i, i, i).translated(0, 5.0 * t);
+			p.drawRoundedRect(r, r.height() / 2, r.height() / 2);
+		}
+		p.setBrush(palette().color(QPalette::Base));
+		p.setPen(QPen(palette().color(QPalette::Highlight), 1.5));
+		p.drawRoundedRect(pill, pill.height() / 2, pill.height() / 2);
+		p.drawPixmap(pill.topLeft(), face);
+	}
+
+private:
+	void animateLift(qreal to)
+	{
+		grow.stop();
+		grow.setStartValue(lift);
+		grow.setEndValue(to);
+		grow.start();
+	}
+
+	QPixmap face;
+	QSize chipSize;
+	QVariantAnimation grow;
+	qreal lift = 0.0;
+};
+
+/* An ignored-key chip that can be picked up; it reports where it is being dragged, in its parent's coordinates. While
+ * it is in the air its place in the row stays empty, marked by a dashed outline. */
 class KeyChip final : public QFrame {
 public:
 	using QFrame::QFrame;
 	std::function<void(const QPoint &)> onDrag;
 
+	~KeyChip() override { delete ghost.data(); }
+
 protected:
 	void mousePressEvent(QMouseEvent *event) override
 	{
-		pressed = event->button() == Qt::LeftButton;
+		pressed = event->button() == Qt::LeftButton && !ghost;
 		pressPos = event->position().toPoint();
 		event->accept();
 	}
@@ -243,21 +331,53 @@ protected:
 		if (!pressed || !(event->buttons() & Qt::LeftButton))
 			return;
 		const QPoint at = event->position().toPoint();
-		if (!dragging && (at - pressPos).manhattanLength() < QApplication::startDragDistance())
-			return;
-		dragging = true;
-		setCursor(Qt::ClosedHandCursor);
+		if (!dragging) {
+			if ((at - pressPos).manhattanLength() < QApplication::startDragDistance())
+				return;
+			dragging = true;
+			setCursor(Qt::ClosedHandCursor);
+			ghost = new LiftedChip(this, window());
+			showContent(false);
+		}
+		ghost->move(window()->mapFromGlobal(event->globalPosition().toPoint()) - pressPos -
+			    QPoint(LiftedChip::kMargin, LiftedChip::kMargin));
 		onDrag(mapToParent(at));
 	}
 	void mouseReleaseEvent(QMouseEvent *event) override
 	{
+		if (dragging && ghost)
+			ghost->settle(mapTo(window(), QPoint()), [this]() { showContent(true); });
 		pressed = dragging = false;
 		setCursor(Qt::OpenHandCursor);
 		event->accept();
 	}
+	void hideEvent(QHideEvent *event) override
+	{
+		/* closed or rebuilt while in the air: there is no release to wait for */
+		if (ghost) {
+			delete ghost.data();
+			showContent(true);
+		}
+		pressed = dragging = false;
+		QFrame::hideEvent(event);
+	}
 
 private:
+	void showContent(bool on)
+	{
+		for (QWidget *w : findChildren<QWidget *>()) {
+			QSizePolicy policy = w->sizePolicy();
+			policy.setRetainSizeWhenHidden(true); /* the empty place keeps the chip's width */
+			w->setSizePolicy(policy);
+			w->setVisible(on);
+		}
+		setProperty("lifted", !on);
+		style()->unpolish(this);
+		style()->polish(this);
+	}
+
 	QPoint pressPos;
+	QPointer<LiftedChip> ghost;
 	bool pressed = false;
 	bool dragging = false;
 };
@@ -1928,6 +2048,7 @@ void ZoominatorDialog::rebuildKeyIgnoreChips()
 		chip->setObjectName(QStringLiteral("keyIgnoreChip"));
 		chip->setStyleSheet(QStringLiteral(
 			"#keyIgnoreChip { border: 1px solid #55555f; border-radius: 12px; }"
+			"#keyIgnoreChip[lifted=\"true\"] { border: 1px dashed #8a8a96; }"
 			"#keyIgnoreChip QPushButton { border: none; background: transparent; border-radius: 8px;"
 			" min-width: 0; min-height: 0; padding: 0; margin: 0; }"
 			"#keyIgnoreChip QPushButton:hover { background: #6e6e78; }"));
