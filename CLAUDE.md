@@ -1,7 +1,7 @@
 # Zoominator: notes for Claude
 
 OBS Studio plugin (C++17, Qt6, libobs) that records attractive vertical Reels: zoom, 3D tilt, click halo,
-focus spotlight, frame and camera ring. Canvas is usually 1080x1920 (also 1920x1080). Read `ARCHITECTURE.md`
+focus spotlight, frame, camera ring, titles, outro and subtitles. Canvas is usually 1080x1920 (also 1920x1080). Read `ARCHITECTURE.md`
 first for threads, files and where things go.
 
 ## Working with the owner
@@ -16,10 +16,13 @@ first for threads, files and where things go.
 ## Workflow
 
 - Work on a branch from `origin/main`, never on `main`. One small change per PR; refactors must not change behavior.
-- Build: run the `Dispatch` workflow on the branch (`gh workflow run Dispatch --ref <branch> -f job=build`).
-  The build is the only compile check (no local Windows toolchain). If the run fails before any step starts, it is
-  a billing/quota problem on the GitHub account, not the code.
-- Open the PR with the REST API (`gh api repos/alimnejad27-cmyk/port-dev/pulls ...`); GraphQL (`gh pr create`) is
+- Build: opening a PR runs the format checks and the Windows build by itself (about 9 minutes); wait for them before
+  telling him to merge. MSVC treats warnings as errors, and the build is the only Windows compile check. Without a PR,
+  run `gh workflow run Dispatch --ref <branch> -f job=build`. If a run fails before any step starts, it is a
+  billing/quota problem on the GitHub account, not the code.
+- Before a new branch, `git fetch origin main` and branch from `FETCH_HEAD` (a plain `git fetch origin` may not move
+  `origin/main` in a cloud checkout).
+- Open the PR with the REST API (`gh api repos/alimnejad27-cmyk/dev-zoom/pulls ...`); GraphQL (`gh pr create`) is
   blocked. Then tell him which PR to merge.
 - After merging he runs Dispatch on `main` and copies the `zoominator` folder (DLL plus `data`) from the artifact into
   `C:\ProgramData\obs-studio\plugins\` (hidden folder; the OBS 33 layout). His OBS itself is installed (not portable)
@@ -27,11 +30,21 @@ first for threads, files and where things go.
   `obs-plugins\64bit` + `data\obs-plugins` layout inside the OBS folder is Legacy in OBS 33 and stops loading in OBS 34.
   He knows this: after a finished change just say which PR to merge. Do not repeat the Dispatch/copy steps, and do not
   say whether `data` is needed. Mention only something unusual (for example a log line he must send back).
-- The repo is `alimnejad27-cmyk/port-dev` (imported from `AliCT27/zoom-obs`, without its history). A new session may
-  need `add_repo` with `access: push` before `gh api` works.
+- The repo is `alimnejad27-cmyk/dev-zoom` (formerly `port-dev`; imported from `AliCT27/zoom-obs`, without its
+  history). A new session may need `add_repo` with `access: push` before `gh api` works. A session attached under the
+  old name must keep using `port-dev` in `gh api` paths.
 - Never push to or open PRs against the upstream (mmlTools) repo. Only this repo. No tokens or secrets in chat or
   files; the repo is public.
 - A stop-hook may warn about "unpushed commits" right after a push; check `git ls-remote origin <branch>` first.
+
+## Testing on Linux
+
+There is no Windows here, but much can be checked before he tries it:
+
+- Dialog behaviour: build `src/*.cpp` (without `plugin-main.cpp`) into a small test program with the OBS calls
+  stubbed, run it under Xvfb, drive real mouse input with `xdotool` and grab the window.
+- Shader output: `obs_reset_video` with `libobs-opengl` under Xvfb, render the source into a texrender and save it
+  as a PNG. Show him the picture and say it is a render, not OBS.
 
 ## Code rules that matter
 
@@ -40,6 +53,7 @@ first for threads, files and where things go.
 - Simple settings (a switch or a number) go in the table at the top of `zoominator-settings.cpp`; settings with
   special rules are written by hand in `loadSettings`/`saveSettings`. Every new setting also needs its dialog
   control and both locale files (`en-US.ini`, `fa-IR.ini`).
+  English texts use American spelling ("color", "center").
 - Shader math (`data/*.effect`) must match its CPU twin (for example the focus beam profile in `beamExponent`).
 - Shaders are compiled only when OBS loads them, so the Windows build cannot catch a shader error and a broken one
   silently removes the feature. After editing a `.effect`, strip the `technique` block, make the uniforms plain
