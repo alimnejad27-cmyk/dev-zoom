@@ -1,26 +1,34 @@
-# The speech-to-text program behind the subtitles (tools/stt). The recognition engine and the model come from
-# dictor-fa (GPL-3.0-or-later, https://github.com/Nassami1/dictor-fa), fetched at one fixed commit; only the code
-# that turns a file into words is built, with cargo. It runs as its own process, so a failure in it cannot take OBS
-# down.
-include(FetchContent)
+# The speech-to-text program behind the subtitles (tools/stt). The recognizer and its Persian model are tinyasr
+# (GPL-3.0-or-later, https://github.com/dkaraush/tinyasr), fetched at one fixed commit and built with cargo. It runs
+# as its own process, so a failure in it cannot take OBS down.
+find_package(Git REQUIRED)
 
 set(_stt_dir "${CMAKE_CURRENT_BINARY_DIR}/stt-build")
-set(_dictor_dir "${_stt_dir}/dictor-fa")
-# SOURCE_SUBDIR names nothing on purpose: the source is only fetched, not added to this build.
-FetchContent_Declare(
-  dictor_fa
-  GIT_REPOSITORY https://github.com/Nassami1/dictor-fa.git
-  GIT_TAG 90accb471a1c7d91a79da828f8ffcc7b0185552e
-  SOURCE_DIR
-  "${_dictor_dir}"
-  SOURCE_SUBDIR
-  none
-)
-FetchContent_MakeAvailable(dictor_fa)
+set(_tinyasr_dir "${_stt_dir}/tinyasr")
+set(_tinyasr_commit 39021c5372df3d311c9968583c60331e03ab097b)
+
+# The repository holds models for 75 languages (gigabytes), so only the files used here are downloaded. A git commit
+# names its content, so what is checked out cannot differ from what was pinned.
+set(_tinyasr_stamp "${_tinyasr_dir}/.fetched-${_tinyasr_commit}")
+if(NOT EXISTS "${_tinyasr_stamp}")
+  file(REMOVE_RECURSE "${_tinyasr_dir}")
+  file(MAKE_DIRECTORY "${_tinyasr_dir}")
+  function(tinyasr_git)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" ${ARGN} WORKING_DIRECTORY "${_tinyasr_dir}" COMMAND_ERROR_IS_FATAL ANY)
+  endfunction()
+  tinyasr_git(init --quiet)
+  tinyasr_git(remote add origin https://github.com/dkaraush/tinyasr.git)
+  tinyasr_git(sparse-checkout set --no-cone /Cargo.toml /LICENSE /README.md /src/ /models/fa.tzf.gz
+              /models/silero_vad.onnx.gz
+  )
+  tinyasr_git(fetch --quiet --depth 1 --filter=blob:none origin ${_tinyasr_commit})
+  tinyasr_git(checkout --quiet FETCH_HEAD)
+  file(TOUCH "${_tinyasr_stamp}")
+endif()
 
 find_program(CARGO_EXECUTABLE cargo REQUIRED)
 
-foreach(file Cargo.toml Cargo.lock src/main.rs)
+foreach(file Cargo.toml Cargo.lock src/main.rs src/resample.rs)
   configure_file("${CMAKE_CURRENT_SOURCE_DIR}/tools/stt/${file}" "${_stt_dir}/stt/${file}" COPYONLY)
 endforeach()
 
@@ -39,10 +47,14 @@ set(_stt_program "${_stt_dir}/stt/${_stt_out}/zoominator-stt${CMAKE_EXECUTABLE_S
 add_custom_command(
   OUTPUT "${_stt_program}"
   COMMAND
-    "${CMAKE_COMMAND}" -E env "DICTOR_DIR=${_dictor_dir}" ${_stt_env} "${CARGO_EXECUTABLE}" build --release --locked
+    "${CMAKE_COMMAND}" -E env "TINYASR_DIR=${_tinyasr_dir}" ${_stt_env} "${CARGO_EXECUTABLE}" build --release --locked
     --target-dir target ${_stt_target}
   WORKING_DIRECTORY "${_stt_dir}/stt"
-  DEPENDS "${_stt_dir}/stt/Cargo.toml" "${_stt_dir}/stt/Cargo.lock" "${_stt_dir}/stt/src/main.rs"
+  DEPENDS
+    "${_stt_dir}/stt/Cargo.toml"
+    "${_stt_dir}/stt/Cargo.lock"
+    "${_stt_dir}/stt/src/main.rs"
+    "${_stt_dir}/stt/src/resample.rs"
   COMMENT "Building zoominator-stt"
   VERBATIM
 )
@@ -50,7 +62,4 @@ add_custom_target(zoominator-stt ALL DEPENDS "${_stt_program}")
 
 set(_stt_data "data/obs-plugins/${CMAKE_PROJECT_NAME}/stt")
 install(PROGRAMS "${_stt_program}" DESTINATION "${_stt_data}")
-install(
-  FILES "${_dictor_dir}/LICENSE" "${_dictor_dir}/NOTICE" "${_dictor_dir}/THIRD_PARTY_LICENSES.md"
-  DESTINATION "${_stt_data}"
-)
+install(FILES "${_tinyasr_dir}/LICENSE" "${CMAKE_CURRENT_SOURCE_DIR}/tools/stt/NOTICE.txt" DESTINATION "${_stt_data}")
