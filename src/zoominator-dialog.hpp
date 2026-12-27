@@ -189,6 +189,7 @@ private:
 	QCheckBox *chkFrameBgRainbow = nullptr;
 	QCheckBox *chkFrameBorderRainbow = nullptr;
 	QSpinBox *spFrameRainbowSec = nullptr;
+	void syncFrameFields();
 	QCheckBox *chkFocus = nullptr;
 	QCheckBox *chkFocusWhenNotZoomed = nullptr;
 	QSpinBox *spFocusRadius = nullptr;

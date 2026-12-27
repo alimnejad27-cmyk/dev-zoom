@@ -1,4 +1,5 @@
 #include "frame-source.hpp"
+#include "glass.hpp"
 
 #include <graphics/graphics.h>
 #include <graphics/vec2.h>
@@ -49,6 +50,8 @@ struct FrameData {
 	gs_eparam_t *pFlowBg = nullptr;
 	gs_eparam_t *pFlowBorder = nullptr;
 	gs_eparam_t *pFlowWaves = nullptr;
+	gs_eparam_t *pBackdrop = nullptr;
+	zoominator_glass::Backdrop backdrop;
 };
 
 const char *getName(void *)
@@ -90,6 +93,7 @@ void loadEffect(FrameData *d)
 		d->pFlowBg = gs_effect_get_param_by_name(d->effect, "flow_bg");
 		d->pFlowBorder = gs_effect_get_param_by_name(d->effect, "flow_border");
 		d->pFlowWaves = gs_effect_get_param_by_name(d->effect, "flow_waves");
+		d->pBackdrop = gs_effect_get_param_by_name(d->effect, "backdrop");
 		if (!d->pCanvas || !d->pRect || !d->pRadius || !d->pBorder || !d->pGlow || !d->pGlowStrength ||
 		    !d->pBorderColor || !d->pBgColor || !d->pBgColor2 || !d->pBgMode || !d->pBgAngle) {
 			blog(LOG_WARNING, "[Zoominator] Frame: %s is missing expected parameters", kEffectFile);
@@ -115,11 +119,10 @@ void destroyData(void *data)
 	auto *d = static_cast<FrameData *>(data);
 	if (!d)
 		return;
-	if (d->effect) {
-		obs_enter_graphics();
-		gs_effect_destroy(d->effect);
-		obs_leave_graphics();
-	}
+	obs_enter_graphics();
+	zoominator_glass::release(d->backdrop);
+	gs_effect_destroy(d->effect);
+	obs_leave_graphics();
 	delete d;
 }
 
@@ -215,7 +218,24 @@ void videoRender(void *data, gs_effect_t *)
 			gs_effect_set_float(d->pFlowWaves, 1.0f);
 	}
 
-	while (gs_effect_loop(d->effect, "Draw"))
+	/* Glass frosts what is under the frame, read before the frame itself is drawn. Where that cannot be read (some
+	 * previews), the background falls back to the plain colour. */
+	const char *technique = "Draw";
+	if (s.bgMode == 3 && d->pBackdrop) {
+		const bool previous = gs_framebuffer_srgb_enabled();
+		gs_enable_framebuffer_srgb(true);
+		gs_texture_t *frosted =
+			zoominator_glass::blurred(d->backdrop, gs_get_render_target(), (uint32_t)w, (uint32_t)h);
+		gs_enable_framebuffer_srgb(previous);
+		if (frosted) {
+			gs_effect_set_texture(d->pBackdrop, frosted);
+			technique = "DrawGlass";
+		}
+	}
+	if (s.bgMode == 3)
+		gs_effect_set_float(d->pBgMode, 0.0f);
+
+	while (gs_effect_loop(d->effect, technique))
 		gs_draw_sprite(nullptr, 0, (uint32_t)w, (uint32_t)h);
 }
 

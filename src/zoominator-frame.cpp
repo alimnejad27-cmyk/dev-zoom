@@ -52,7 +52,7 @@ void ZoominatorController::refreshFrame()
 		rgba(frame.color, st.borderColor);
 		rgba(frame.bgColor, st.bgColor);
 		rgba(frame.bgColor2, st.bgColor2);
-		st.bgMode = std::clamp(frame.bgMode, 0, 2);
+		st.bgMode = std::clamp(frame.bgMode, 0, 3);
 		st.bgAngleDeg = (float)frame.bgAngle;
 		st.borderPx = (float)std::clamp(frame.borderPx, 0, 80);
 		st.radiusPx = (float)std::clamp(frame.radiusPx, 0, 400);
