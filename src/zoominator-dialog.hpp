@@ -220,9 +220,11 @@ private:
 	QDoubleSpinBox *spKeyDisplaySec = nullptr;
 	QPushButton *btnKeyDisplayReset = nullptr;
 	QPushButton *btnKeyIgnoreAdd = nullptr;
-	class QLayout *keyIgnoreChips = nullptr;
+	class FlowLayout *keyIgnoreChips = nullptr;
 	QList<int> keyIgnoreQt;
 	void rebuildKeyIgnoreChips();
+	void dragKeyIgnoreChip(QWidget *chip, const QPoint &pos);
+	QWidget *keyIgnoreDragOver = nullptr;
 	QCheckBox *chkGuide = nullptr;
 	QSpinBox *spGuideTop = nullptr;
 	QSpinBox *spGuideBottom = nullptr;

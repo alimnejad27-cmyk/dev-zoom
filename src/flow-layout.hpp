@@ -22,6 +22,12 @@ public:
 		items.append(item);
 		invalidate();
 	}
+	/* Moves an item and lays the rows out again at once. */
+	void move(int from, int to)
+	{
+		items.move(from, to);
+		setGeometry(geometry());
+	}
 	int count() const override { return (int)items.size(); }
 	QLayoutItem *itemAt(int i) const override { return items.value(i); }
 	QLayoutItem *takeAt(int i) override

@@ -17,6 +17,7 @@ void signal_handler_disconnect(struct signal_handler *handler, const char *signa
 }
 
 #include <QAbstractSpinBox>
+#include <QApplication>
 #include <QCheckBox>
 #include <QFormLayout>
 #include <QCloseEvent>
@@ -45,6 +46,7 @@ void signal_handler_disconnect(struct signal_handler *handler, const char *signa
 #include <QMap>
 #include <QMessageBox>
 #include <QMetaObject>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
@@ -58,6 +60,7 @@ void signal_handler_disconnect(struct signal_handler *handler, const char *signa
 #include <QString>
 
 #include <algorithm>
+#include <functional>
 
 namespace {
 
@@ -220,6 +223,44 @@ static QString friendlySourceKind(const QString &kind)
 		return T("SourceKind.ImageSlideshow");
 	return kind;
 }
+
+/* An ignored-key chip that reports where it is being dragged, in its parent's coordinates. */
+class KeyChip final : public QFrame {
+public:
+	using QFrame::QFrame;
+	std::function<void(const QPoint &)> onDrag;
+
+protected:
+	void mousePressEvent(QMouseEvent *event) override
+	{
+		pressed = event->button() == Qt::LeftButton;
+		pressPos = event->position().toPoint();
+		event->accept();
+	}
+	void mouseMoveEvent(QMouseEvent *event) override
+	{
+		/* a move that began on the cross still arrives here */
+		if (!pressed || !(event->buttons() & Qt::LeftButton))
+			return;
+		const QPoint at = event->position().toPoint();
+		if (!dragging && (at - pressPos).manhattanLength() < QApplication::startDragDistance())
+			return;
+		dragging = true;
+		setCursor(Qt::ClosedHandCursor);
+		onDrag(mapToParent(at));
+	}
+	void mouseReleaseEvent(QMouseEvent *event) override
+	{
+		pressed = dragging = false;
+		setCursor(Qt::OpenHandCursor);
+		event->accept();
+	}
+
+private:
+	QPoint pressPos;
+	bool pressed = false;
+	bool dragging = false;
+};
 
 } // namespace
 
@@ -1875,16 +1916,15 @@ void ZoominatorDialog::rebuildKeyIgnoreChips()
 		}
 		delete it;
 	}
-	/* Shown in order (digits before letters), whatever order they were added in. */
-	QList<int> keys = keyIgnoreQt;
-	std::sort(keys.begin(), keys.end(), [](int a, int b) {
-		const int keyA = a & ~Qt::KeyboardModifierMask, keyB = b & ~Qt::KeyboardModifierMask;
-		return keyA != keyB ? keyA < keyB : a < b;
-	});
-	for (int key : keys) {
+	for (int key : std::as_const(keyIgnoreQt)) {
 		const QString name = QKeySequence(key).toString(QKeySequence::NativeText);
 		/* A chip is a small pill: the key name and its own cross; only the cross removes the key. */
-		auto *chip = new QFrame(this);
+		auto *chip = new KeyChip(this);
+		chip->onDrag = [this, chip](const QPoint &pos) {
+			dragKeyIgnoreChip(chip, pos);
+		};
+		chip->setCursor(Qt::OpenHandCursor);
+		chip->setToolTip(T("Dialog.KeyIgnoreDragTooltip"));
 		chip->setObjectName(QStringLiteral("keyIgnoreChip"));
 		chip->setStyleSheet(QStringLiteral(
 			"#keyIgnoreChip { border: 1px solid #55555f; border-radius: 12px; }"
@@ -1896,7 +1936,9 @@ void ZoominatorDialog::rebuildKeyIgnoreChips()
 		auto *row = new QHBoxLayout(chip);
 		row->setContentsMargins(10, 0, 4, 0);
 		row->setSpacing(4);
-		row->addWidget(new QLabel(name, chip));
+		auto *label = new QLabel(name, chip);
+		label->setAttribute(Qt::WA_TransparentForMouseEvents); /* the whole pill drags */
+		row->addWidget(label);
 		auto *remove = new QPushButton(chip);
 		remove->setIcon(strokeIcon(this, false));
 		remove->setIconSize(QSize(9, 9));
@@ -1914,6 +1956,26 @@ void ZoominatorDialog::rebuildKeyIgnoreChips()
 		keyIgnoreChips->addWidget(chip);
 	}
 	keyIgnoreChips->addWidget(btnKeyIgnoreAdd); /* always after the last key */
+}
+
+/* Live reorder: the dragged chip takes the place of the chip the pointer enters. */
+void ZoominatorDialog::dragKeyIgnoreChip(QWidget *chip, const QPoint &pos)
+{
+	const int from = keyIgnoreChips->indexOf(chip);
+	for (int to = 0; to < keyIgnoreQt.size(); ++to) {
+		QWidget *other = keyIgnoreChips->itemAt(to)->widget();
+		if (!other->geometry().contains(pos))
+			continue;
+		/* Chips differ in width, so the one just swapped with can still be under the
+		   pointer; it must be left before it can swap again. */
+		if (other != chip && other != keyIgnoreDragOver) {
+			keyIgnoreQt.move(from, to);
+			keyIgnoreChips->move(from, to);
+		}
+		keyIgnoreDragOver = other == chip ? nullptr : other;
+		return;
+	}
+	keyIgnoreDragOver = nullptr;
 }
 
 void ZoominatorDialog::populateSourcesTab()
