@@ -1,4 +1,7 @@
-// zoominator-stt <video or audio file>
+// zoominator-stt <video or audio file> [fa|en-fa]
+//
+// The second argument picks the model: "fa" (Persian only, the default) or "en-fa" (Persian and English, which also
+// writes punctuation). The speech is taken as Persian with either.
 //
 // Writes the Persian words spoken in the file to stdout as SubRip, one cue per word. It reads that one file and
 // does nothing else: no network, no other files, no keyboard or clipboard.
@@ -22,7 +25,8 @@ use symphonia::core::formats::{FormatOptions, TrackType, probe::Hint};
 use symphonia::core::io::MediaSourceStream;
 use tinyasr::{DEFAULT_BEAM, Files, Models, Transcription, Word};
 
-const ASR: &[u8] = include_bytes!(concat!(env!("TINYASR_DIR"), "/models/fa.tzf.gz"));
+const PERSIAN: &[u8] = include_bytes!(concat!(env!("TINYASR_DIR"), "/models/fa.tzf.gz"));
+const PERSIAN_ENGLISH: &[u8] = include_bytes!(concat!(env!("TINYASR_DIR"), "/models/en-fa.tzf.gz"));
 const VAD: &[u8] = include_bytes!(concat!(env!("TINYASR_DIR"), "/models/silero_vad.onnx.gz"));
 
 fn unpack(packed: &[u8]) -> Result<Vec<u8>, String> {
@@ -49,7 +53,7 @@ fn keep(words: &mut Vec<Word>, recognizer: &mut Transcription) {
     }
 }
 
-fn transcribe(path: &Path) -> Result<Vec<Word>, String> {
+fn transcribe(path: &Path, model: &[u8]) -> Result<Vec<Word>, String> {
     let file = File::open(path).map_err(|error| format!("Could not open file: {error}"))?;
     let stream = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
@@ -76,7 +80,7 @@ fn transcribe(path: &Path) -> Result<Vec<Word>, String> {
         .map_err(|error| format!("Unsupported audio codec: {error}"))?;
 
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let (asr, vad) = (unpack(ASR)?, unpack(VAD)?);
+    let (asr, vad) = (unpack(model)?, unpack(VAD)?);
     let mut models = Models::load(Files { asr: &asr, vad: &vad })
         .map_err(|error| format!("Could not load the model: {error}"))?;
     // One core is left free for everything else on the computer.
@@ -142,11 +146,18 @@ fn stamp(seconds: f32) -> String {
 }
 
 fn main() {
-    let Some(path) = std::env::args_os().nth(1) else {
-        eprintln!("usage: zoominator-stt <file>");
+    let mut args = std::env::args_os().skip(1);
+    let path = args.next();
+    let model = match args.next().as_ref().map(|name| name.to_str()) {
+        None | Some(Some("fa")) => Some(PERSIAN),
+        Some(Some("en-fa")) => Some(PERSIAN_ENGLISH),
+        _ => None,
+    };
+    let (Some(path), Some(model)) = (path, model) else {
+        eprintln!("usage: zoominator-stt <file> [fa|en-fa]");
         std::process::exit(2);
     };
-    match transcribe(Path::new(&path)) {
+    match transcribe(Path::new(&path), model) {
         Ok(words) => {
             let mut out = std::io::stdout().lock();
             for (number, word) in words.iter().enumerate() {

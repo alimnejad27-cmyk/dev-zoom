@@ -202,7 +202,7 @@ QString programPath()
 	return program;
 }
 
-void open(const QString &video, int perLine, int maxChars, int lines)
+void open(const QString &video, int model, int perLine, int maxChars, int lines)
 {
 	auto *dialog = new QDialog(static_cast<QWidget *>(obs_frontend_get_main_window()));
 	windows.removeAll(nullptr);
@@ -342,7 +342,8 @@ void open(const QString &video, int perLine, int maxChars, int lines)
 		process->disconnect();
 		process->kill();
 	});
-	process->start(program, {QDir::toNativeSeparators(video)});
+	process->start(program,
+		       {QDir::toNativeSeparators(video), model == 1 ? QStringLiteral("en-fa") : QStringLiteral("fa")});
 	dialog->show();
 	/* In case the next recording starts while this window is still open. */
 	zoominator_hide_from_capture((quintptr)dialog->winId());

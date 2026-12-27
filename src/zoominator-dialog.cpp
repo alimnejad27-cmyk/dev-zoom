@@ -1685,6 +1685,13 @@ void ZoominatorDialog::buildSubtitleTab()
 	lay->addSpacing(6);
 
 	auto *form = new QFormLayout;
+	comboSubtitleModel = new QComboBox(page);
+	comboSubtitleModel->addItem(T("Subtitles.ModelFa"));
+	comboSubtitleModel->addItem(T("Subtitles.ModelEnFa"));
+	form->addRow(T("Subtitles.Model"), comboSubtitleModel);
+	auto *guide = new QLabel(T("Subtitles.ModelGuide"), page);
+	guide->setWordWrap(true);
+	form->addRow(guide);
 	spinSubtitleWords = new QSpinBox(page);
 	spinSubtitleWords->setRange(1, 20);
 	spinSubtitleLines = new QSpinBox(page);
@@ -1708,7 +1715,8 @@ void ZoominatorDialog::buildSubtitleTab()
 			this, T("Subtitles.ForFile"), QString(),
 			QStringLiteral("Video / audio (*.mkv *.mp4 *.mov *.webm *.wav *.mp3 *.m4a)"));
 		if (!video.isEmpty())
-			zoominator_subtitles::open(video, spinSubtitleWords->value(), spinSubtitleChars->value(),
+			zoominator_subtitles::open(video, comboSubtitleModel->currentIndex(),
+						   spinSubtitleWords->value(), spinSubtitleChars->value(),
 						   spinSubtitleLines->value());
 	});
 	lay->addStretch(1);
@@ -2313,6 +2321,7 @@ void ZoominatorDialog::loadFromController()
 			w->setEnabled(c.cam.ringEnabled && c.cam.layoutEnabled);
 		chkDebug->setChecked(c.debug);
 		chkSubtitles->setChecked(c.subtitlesAfterRecording);
+		comboSubtitleModel->setCurrentIndex(c.subtitleModel);
 		spinSubtitleWords->setValue(c.subtitleWordsPerLine);
 		spinSubtitleChars->setValue(c.subtitleCharsPerLine);
 		spinSubtitleLines->setValue(c.subtitleLines);
@@ -2498,6 +2507,7 @@ void ZoominatorDialog::applyToController()
 		c.marker.color = (uint32_t)btnMarkerColor->property("markerRgba").toUInt();
 	c.debug = chkDebug->isChecked();
 	c.subtitlesAfterRecording = chkSubtitles->isChecked();
+	c.subtitleModel = comboSubtitleModel->currentIndex();
 	c.subtitleWordsPerLine = spinSubtitleWords->value();
 	c.subtitleCharsPerLine = spinSubtitleChars->value();
 	c.subtitleLines = spinSubtitleLines->value();
