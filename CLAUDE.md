@@ -33,7 +33,9 @@ first for threads, files and where things go.
 - The repo is `alimnejad27-cmyk/dev-zoom` (formerly `port-dev`; imported from `AliCT27/zoom-obs`, without its
   history). A new session may need `add_repo` with `access: push` before `gh api` works. A session attached under the
   old name must keep using `port-dev` in `gh api` paths.
-- Never push to or open PRs against the upstream (mmlTools) repo. Only this repo. No tokens or secrets in chat or
+- The original project (upstream) is https://github.com/mmlTools/zoominator: this plugin is developed from it and
+  customized for the owner.
+- Never push to or open PRs against that upstream repo. Only this repo. No tokens or secrets in chat or
   files; the repo is public.
 - A stop-hook may warn about "unpushed commits" right after a push; check `git ls-remote origin <branch>` first.
 
