@@ -134,6 +134,7 @@ public:
 	/* Subtitles (zoominator-subtitles.cpp): made after each recording, with tools/stt. */
 	bool subtitlesAfterRecording = false;
 	int subtitleWordsPerLine = 5;
+	int subtitleCharsPerLine = 0; /* 0: no limit */
 	int subtitleLines = 1;
 	QString projectorScreenKey; /* screen where the OBS preview projector opens at OBS start (empty = off) */
 	QString hotkeySequence;

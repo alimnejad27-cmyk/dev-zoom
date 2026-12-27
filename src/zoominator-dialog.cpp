@@ -299,6 +299,7 @@ void ZoominatorDialog::buildUi()
 	buildLookTab();
 
 	buildRecordTab();
+	buildSubtitleTab();
 
 	buildReelsTab();
 	buildKeysTab();
@@ -619,7 +620,6 @@ void ZoominatorDialog::buildRecordTab()
 	lay->setSpacing(0);
 
 	buildCountdownSection(page, lay);
-	buildSubtitleSection(page, lay);
 	buildStatusHudSection(page, lay);
 	buildSoundSection(page, lay);
 	buildGuideSection(page, lay);
@@ -1668,8 +1668,13 @@ void ZoominatorDialog::buildGuideSection(QWidget *page, QVBoxLayout *lay)
 	lay->addSpacing(10);
 }
 
-void ZoominatorDialog::buildSubtitleSection(QWidget *page, QVBoxLayout *lay)
+void ZoominatorDialog::buildSubtitleTab()
 {
+	auto *page = new QWidget;
+	auto *lay = new QVBoxLayout(page);
+	lay->setContentsMargins(20, 8, 20, 20);
+	lay->setSpacing(0);
+
 	addSection(lay, T("Dialog.Section.Subtitles"));
 
 	chkSubtitles = new QCheckBox(T("Subtitles.AfterRecording"), page);
@@ -1685,6 +1690,10 @@ void ZoominatorDialog::buildSubtitleSection(QWidget *page, QVBoxLayout *lay)
 	spinSubtitleLines = new QSpinBox(page);
 	spinSubtitleLines->setRange(1, 3);
 	form->addRow(T("Subtitles.WordsPerLine"), spinSubtitleWords);
+	spinSubtitleChars = new QSpinBox(page);
+	spinSubtitleChars->setRange(0, 80);
+	spinSubtitleChars->setSpecialValueText(T("Subtitles.NoLimit"));
+	form->addRow(T("Subtitles.CharsPerLine"), spinSubtitleChars);
 	form->addRow(T("Subtitles.Lines"), spinSubtitleLines);
 	lay->addLayout(form);
 
@@ -1699,9 +1708,11 @@ void ZoominatorDialog::buildSubtitleSection(QWidget *page, QVBoxLayout *lay)
 			this, T("Subtitles.ForFile"), QString(),
 			QStringLiteral("Video / audio (*.mkv *.mp4 *.mov *.webm *.wav *.mp3 *.m4a)"));
 		if (!video.isEmpty())
-			zoominator_subtitles::open(video, spinSubtitleWords->value(), spinSubtitleLines->value());
+			zoominator_subtitles::open(video, spinSubtitleWords->value(), spinSubtitleChars->value(),
+						   spinSubtitleLines->value());
 	});
-	lay->addSpacing(10);
+	lay->addStretch(1);
+	tabWidget->addTab(wrapScrollable(page), T("Dialog.Tab.Subtitles"));
 }
 
 void ZoominatorDialog::buildDeveloperSection(QWidget *page, QVBoxLayout *lay)
@@ -2303,6 +2314,7 @@ void ZoominatorDialog::loadFromController()
 		chkDebug->setChecked(c.debug);
 		chkSubtitles->setChecked(c.subtitlesAfterRecording);
 		spinSubtitleWords->setValue(c.subtitleWordsPerLine);
+		spinSubtitleChars->setValue(c.subtitleCharsPerLine);
 		spinSubtitleLines->setValue(c.subtitleLines);
 		spCountdown->setValue(c.countdown.sec);
 		chkCountdownDefault->setChecked(c.countdown.onDefaultRecord);
@@ -2487,6 +2499,7 @@ void ZoominatorDialog::applyToController()
 	c.debug = chkDebug->isChecked();
 	c.subtitlesAfterRecording = chkSubtitles->isChecked();
 	c.subtitleWordsPerLine = spinSubtitleWords->value();
+	c.subtitleCharsPerLine = spinSubtitleChars->value();
 	c.subtitleLines = spinSubtitleLines->value();
 	c.countdown.sec = spCountdown->value();
 	c.countdown.onDefaultRecord = chkCountdownDefault->isChecked();
