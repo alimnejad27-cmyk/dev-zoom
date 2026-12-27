@@ -152,7 +152,7 @@ constexpr ScalarSetting kScalarSettings[] = {
 	{"frame_color", nullptr, nullptr, FIELD(frame.color), nullptr, 0xFF2ECC40, 0, 0},
 	{"frame_bg_color", nullptr, nullptr, FIELD(frame.bgColor), nullptr, 0xFF000000, 0, 0},
 	{"frame_bg_color2", nullptr, nullptr, FIELD(frame.bgColor2), nullptr, 0xFF0B3A52, 0, 0},
-	{"frame_bg_mode", nullptr, FIELD(frame.bgMode), nullptr, nullptr, 0, 0, 2},
+	{"frame_bg_mode", nullptr, FIELD(frame.bgMode), nullptr, nullptr, 0, 0, 3},
 	{"frame_bg_angle", nullptr, FIELD(frame.bgAngle), nullptr, nullptr, 90, 0, 360},
 	{"frame_border_px", nullptr, FIELD(frame.borderPx), nullptr, nullptr, 4, 0, 80},
 	{"frame_radius_px", nullptr, FIELD(frame.radiusPx), nullptr, nullptr, 24, 0, 400},

@@ -230,7 +230,7 @@ public:
 		uint32_t color = 0xFF2ECC40;
 		uint32_t bgColor = 0xFF000000;
 		uint32_t bgColor2 = 0xFF0B3A52;
-		int bgMode = 0; /* 0 solid, 1 linear gradient, 2 radial gradient */
+		int bgMode = 0; /* 0 solid, 1 linear gradient, 2 radial gradient, 3 glass */
 		int bgAngle = 90;
 		int borderPx = 4;
 		int radiusPx = 24;

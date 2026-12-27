@@ -1076,6 +1076,7 @@ void ZoominatorDialog::buildFrameSection(QWidget *page, QVBoxLayout *lay)
 	cmbFrameBgMode->addItem(T("Dialog.FrameBgMode.Solid"), 0);
 	cmbFrameBgMode->addItem(T("Dialog.FrameBgMode.Linear"), 1);
 	cmbFrameBgMode->addItem(T("Dialog.FrameBgMode.Radial"), 2);
+	cmbFrameBgMode->addItem(T("Dialog.FrameBgMode.Glass"), 3);
 	cmbFrameBgMode->setToolTip(T("Dialog.FrameBgModeTooltip"));
 	btnFrameBg2 = new ColorButton(page);
 	btnFrameBg2->setMinimumHeight(28);
@@ -1141,30 +1142,34 @@ void ZoominatorDialog::buildFrameSection(QWidget *page, QVBoxLayout *lay)
 
 	lay->addSpacing(10);
 
-	auto syncFrameFields = [this]() {
-		const bool on = chkFrame->isChecked();
-		/* A rainbow replaces the colours it covers, so those fields are not used. */
-		const bool bgColours = on && !chkFrameBgRainbow->isChecked();
-		btnFrameColor->setEnabled(on && !chkFrameBorderRainbow->isChecked());
-		btnFrameBg->setEnabled(bgColours);
-		cmbFrameBgMode->setEnabled(bgColours);
-		btnFrameBg2->setEnabled(bgColours && cmbFrameBgMode->currentData().toInt() != 0);
-		spFrameBgAngle->setEnabled(bgColours && cmbFrameBgMode->currentData().toInt() == 1);
-		spFrameBorder->setEnabled(on);
-		spFrameRadius->setEnabled(on);
-		spFrameGlow->setEnabled(on);
-		spFrameGlowPct->setEnabled(on);
-		chkFrameBgRainbow->setEnabled(on);
-		chkFrameBorderRainbow->setEnabled(on);
-		const bool anyRainbow = on && (chkFrameBgRainbow->isChecked() || chkFrameBorderRainbow->isChecked());
-		spFrameRainbowSec->setEnabled(anyRainbow);
-	};
-	connect(chkFrame, &QCheckBox::toggled, this, [syncFrameFields](bool) { syncFrameFields(); });
-	connect(chkFrameBgRainbow, &QCheckBox::toggled, this, [syncFrameFields](bool) { syncFrameFields(); });
-	connect(chkFrameBorderRainbow, &QCheckBox::toggled, this, [syncFrameFields](bool) { syncFrameFields(); });
+	connect(chkFrame, &QCheckBox::toggled, this, [this](bool) { syncFrameFields(); });
+	connect(chkFrameBgRainbow, &QCheckBox::toggled, this, [this](bool) { syncFrameFields(); });
+	connect(chkFrameBorderRainbow, &QCheckBox::toggled, this, [this](bool) { syncFrameFields(); });
 	connect(cmbFrameBgMode, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-		[syncFrameFields](int) { syncFrameFields(); });
+		[this](int) { syncFrameFields(); });
 	syncFrameFields();
+}
+
+void ZoominatorDialog::syncFrameFields()
+{
+	const bool on = chkFrame->isChecked();
+	/* Glass brings its own edge and shadow, and takes only the background colour (as its tint). */
+	const int mode = cmbFrameBgMode->currentData().toInt();
+	const bool plain = on && mode != 3;
+	/* A rainbow replaces the colours it covers, so those fields are not used. */
+	const bool bgColours = plain && !chkFrameBgRainbow->isChecked();
+	cmbFrameBgMode->setEnabled(on);
+	btnFrameColor->setEnabled(plain && !chkFrameBorderRainbow->isChecked());
+	btnFrameBg->setEnabled(bgColours || (on && mode == 3));
+	btnFrameBg2->setEnabled(bgColours && mode != 0);
+	spFrameBgAngle->setEnabled(bgColours && mode == 1);
+	spFrameBorder->setEnabled(plain);
+	spFrameRadius->setEnabled(on);
+	spFrameGlow->setEnabled(plain);
+	spFrameGlowPct->setEnabled(plain);
+	chkFrameBgRainbow->setEnabled(plain);
+	chkFrameBorderRainbow->setEnabled(plain);
+	spFrameRainbowSec->setEnabled(plain && (chkFrameBgRainbow->isChecked() || chkFrameBorderRainbow->isChecked()));
 }
 
 void ZoominatorDialog::buildCamRingSection(QWidget *page, QVBoxLayout *lay)
@@ -2441,27 +2446,16 @@ void ZoominatorDialog::loadFromController()
 		setColorButton(btnFrameColor, c.frame.color);
 		setColorButton(btnFrameBg, c.frame.bgColor);
 		setColorButton(btnFrameBg2, c.frame.bgColor2);
-		cmbFrameBgMode->setCurrentIndex(std::clamp(c.frame.bgMode, 0, 2));
+		cmbFrameBgMode->setCurrentIndex(std::clamp(c.frame.bgMode, 0, 3));
 		spFrameBgAngle->setValue(c.frame.bgAngle);
 		spFrameBorder->setValue(c.frame.borderPx);
 		spFrameRadius->setValue(c.frame.radiusPx);
 		spFrameGlow->setValue(c.frame.glowPx);
 		spFrameGlowPct->setValue(c.frame.glowPct);
-		btnFrameColor->setEnabled(c.frame.enabled && !c.frame.borderRainbow);
-		btnFrameBg->setEnabled(c.frame.enabled && !c.frame.bgRainbow);
-		cmbFrameBgMode->setEnabled(c.frame.enabled && !c.frame.bgRainbow);
-		btnFrameBg2->setEnabled(c.frame.enabled && !c.frame.bgRainbow && c.frame.bgMode != 0);
-		spFrameBgAngle->setEnabled(c.frame.enabled && !c.frame.bgRainbow && c.frame.bgMode == 1);
-		spFrameBorder->setEnabled(c.frame.enabled);
-		spFrameRadius->setEnabled(c.frame.enabled);
-		spFrameGlow->setEnabled(c.frame.enabled);
-		spFrameGlowPct->setEnabled(c.frame.enabled);
 		chkFrameBgRainbow->setChecked(c.frame.bgRainbow);
 		chkFrameBorderRainbow->setChecked(c.frame.borderRainbow);
 		spFrameRainbowSec->setValue(c.frame.rainbowSec);
-		chkFrameBgRainbow->setEnabled(c.frame.enabled);
-		chkFrameBorderRainbow->setEnabled(c.frame.enabled);
-		spFrameRainbowSec->setEnabled(c.frame.enabled && (c.frame.bgRainbow || c.frame.borderRainbow));
+		syncFrameFields();
 		chkCamRing->setChecked(c.cam.ringEnabled);
 		setColorButton(btnCamColor, c.cam.ringColor);
 		spCamRing->setValue(c.cam.ringPx);
