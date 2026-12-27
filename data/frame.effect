@@ -189,9 +189,15 @@ float4 PSGlass(VertInOut vert_in) : TARGET
 	// The pane: brighter than the background, most at the top, with a thin lit edge outside and inside.
 	float high = saturate((center.y - pl.y) / max(rect_px.w - rect_px.y, 1.0) + 0.5);
 	float pane = saturate(rim - d + 0.5);
-	col = lerp(col, float3(1.0, 1.0, 1.0), pane * (0.13 + 0.09 * high));
-	col = lerp(col, float3(1.0, 1.0, 1.0), saturate(1.25 - abs(d - rim + 0.75)) * (0.25 + 0.45 * high));
-	col = lerp(col, float3(1.0, 1.0, 1.0), saturate(1.25 - abs(d - 1.25)) * (0.20 + 0.30 * high));
+	// The glass takes the border colour (or the turning spectrum). White leaves it clear; a stronger colour stains it more.
+	float3 stain = border_color.rgb;
+	if (flow_border > 0.5)
+		stain = spectrum(hue_border + flow_waves * atan2(pl.y - center.y, pl.x - center.x));
+	float chroma = max(stain.r, max(stain.g, stain.b)) - min(stain.r, min(stain.g, stain.b));
+	float3 lit = lerp(stain, float3(1.0, 1.0, 1.0), 0.3); // the edges catch the light
+	col = lerp(col, stain, pane * (0.13 + 0.09 * high + 0.45 * chroma));
+	col = lerp(col, lit, saturate(1.25 - abs(d - rim + 0.75)) * (0.25 + 0.45 * high + 0.3 * chroma));
+	col = lerp(col, lit, saturate(1.25 - abs(d - 1.25)) * (0.20 + 0.30 * high + 0.35 * chroma));
 
 	// A trace of grain stops the smooth gradients from banding in the video.
 	col += (frac(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453) - 0.5) / 160.0;

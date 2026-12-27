@@ -1153,13 +1153,13 @@ void ZoominatorDialog::buildFrameSection(QWidget *page, QVBoxLayout *lay)
 void ZoominatorDialog::syncFrameFields()
 {
 	const bool on = chkFrame->isChecked();
-	/* Glass brings its own edge and shadow, and takes only the background colour (as its tint). */
+	/* Glass brings its own edge and shadow: the background colour tints it, the border colour (or ARGB) its rim. */
 	const int mode = cmbFrameBgMode->currentData().toInt();
 	const bool plain = on && mode != 3;
 	/* A rainbow replaces the colours it covers, so those fields are not used. */
 	const bool bgColours = plain && !chkFrameBgRainbow->isChecked();
 	cmbFrameBgMode->setEnabled(on);
-	btnFrameColor->setEnabled(plain && !chkFrameBorderRainbow->isChecked());
+	btnFrameColor->setEnabled(on && !chkFrameBorderRainbow->isChecked());
 	btnFrameBg->setEnabled(bgColours || (on && mode == 3));
 	btnFrameBg2->setEnabled(bgColours && mode != 0);
 	spFrameBgAngle->setEnabled(bgColours && mode == 1);
@@ -1168,8 +1168,9 @@ void ZoominatorDialog::syncFrameFields()
 	spFrameGlow->setEnabled(plain);
 	spFrameGlowPct->setEnabled(plain);
 	chkFrameBgRainbow->setEnabled(plain);
-	chkFrameBorderRainbow->setEnabled(plain);
-	spFrameRainbowSec->setEnabled(plain && (chkFrameBgRainbow->isChecked() || chkFrameBorderRainbow->isChecked()));
+	chkFrameBorderRainbow->setEnabled(on);
+	spFrameRainbowSec->setEnabled((plain && chkFrameBgRainbow->isChecked()) ||
+				      (on && chkFrameBorderRainbow->isChecked()));
 }
 
 void ZoominatorDialog::buildCamRingSection(QWidget *page, QVBoxLayout *lay)
