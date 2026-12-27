@@ -1,5 +1,5 @@
 /* Subtitles after a recording: runs zoominator-stt (tools/stt) on the video as its own program, shows the lines for
- * correction and writes them as an .srt file in OBS's recording folder. The video itself is never changed. */
+ * correction and writes them as an .srt file beside the video. The video itself is never changed. */
 #include "zoominator-subtitles.hpp"
 #include "zoominator-internal.hpp"
 
@@ -257,14 +257,8 @@ void open(const QString &video, int perLine, int maxChars, int lines)
 	lay->addLayout(buttons);
 	QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
 
-	/* Into the folder OBS records to, under the video's name. */
 	const QFileInfo info(video);
-	char *folder = obs_frontend_get_current_record_output_path();
-	QString target = QString::fromUtf8(folder ? folder : "");
-	bfree(folder);
-	if (target.isEmpty() || !QDir(target).exists())
-		target = info.absolutePath();
-	const QString srtPath = QDir(target).filePath(info.completeBaseName() + QStringLiteral(".srt"));
+	const QString srtPath = info.dir().filePath(info.completeBaseName() + QStringLiteral(".srt"));
 
 	auto words = std::make_shared<QList<Cue>>();
 	auto cues = std::make_shared<QList<Cue>>();

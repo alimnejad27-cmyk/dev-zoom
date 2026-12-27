@@ -25,8 +25,8 @@ QString toSrt(const QList<Cue> &cues);
 /* The program in the plugin's data folder (cmake/stt.cmake). */
 QString programPath();
 
-/* Opens a window that transcribes `video`, lets the lines be corrected and re-split, and saves them as .srt in
- * OBS's recording folder. */
+/* Opens a window that transcribes `video`, lets the lines be corrected and re-split, and saves them as .srt beside the
+ * video. */
 void open(const QString &video, int perLine, int maxChars, int lines);
 void closeAll();
 
