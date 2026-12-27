@@ -95,6 +95,24 @@ float screen_distance(float2 pl, float2 center)
 	return length(max(q, float2(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
 
+// The glowing border round the screen, drawn over the background col.
+float3 neon_edge(float3 col, float d, float3 bcol)
+{
+	// Glow: fades out quadratically from the outer edge of the border.
+	if (glow_px > 0.5) {
+		float g = saturate(1.0 - (d - border_px) / glow_px);
+		float ga = glow_strength * g * g * saturate(d - border_px + 0.5);
+		col = lerp(col, bcol, ga);
+	}
+
+	// Border ring.
+	if (border_px > 0.5) {
+		float bm = saturate(border_px - d + 0.5);
+		col = lerp(col, bcol, bm);
+	}
+	return col;
+}
+
 float4 PSFrame(VertInOut vert_in) : TARGET
 {
 	float2 p = vert_in.uv * canvas_px;
@@ -136,25 +154,14 @@ float4 PSFrame(VertInOut vert_in) : TARGET
 		col = lerp(bg1, bg2, t);
 	}
 
-	// Glow: fades out quadratically from the outer edge of the border.
-	if (glow_px > 0.5) {
-		float g = saturate(1.0 - (d - border_px) / glow_px);
-		float ga = glow_strength * g * g * saturate(d - border_px + 0.5);
-		col = lerp(col, bcol, ga);
-	}
-
-	// Border ring.
-	if (border_px > 0.5) {
-		float bm = saturate(border_px - d + 0.5);
-		col = lerp(col, bcol, bm);
-	}
+	col = neon_edge(col, d, bcol);
 
 	// The window itself is transparent, with a one pixel soft edge.
 	float inside = saturate(0.5 - d);
 	return float4(col, 1.0 - inside);
 }
 
-// Glass: the screen's own picture, enlarged to cover the canvas and frosted, with a pane of glass round the screen.
+// Glass: the screen's own picture, enlarged to cover the canvas and frosted, with the same glowing border.
 float4 PSGlass(VertInOut vert_in) : TARGET
 {
 	float2 p = vert_in.uv * canvas_px;
@@ -181,23 +188,14 @@ float4 PSGlass(VertInOut vert_in) : TARGET
 	col = saturate(lerp(float3(lum, lum, lum), col, 1.45)); // glass keeps colours lively
 	col = lerp(col, bg_color.rgb, 0.32);                    // the chosen colour tints it
 
-	const float rim = 22.0;
-	// A soft shadow lifts the pane off the background.
-	float drop = max(screen_distance(pl - float2(0.0, 30.0), center) - rim, 0.0);
-	col *= 1.0 - 0.45 * exp(-drop * drop / 4900.0) * saturate(d - rim + 0.5);
+	// A soft shadow lifts the screen off the background.
+	float drop = max(screen_distance(pl - float2(0.0, 30.0), center), 0.0);
+	col *= 1.0 - 0.45 * exp(-drop * drop / 4900.0);
 
-	// The pane: brighter than the background, most at the top, with a thin lit edge outside and inside.
-	float high = saturate((center.y - pl.y) / max(rect_px.w - rect_px.y, 1.0) + 0.5);
-	float pane = saturate(rim - d + 0.5);
-	// The glass takes the border colour (or the turning spectrum). White leaves it clear; a stronger colour stains it more.
-	float3 stain = border_color.rgb;
+	float3 bcol = border_color.rgb;
 	if (flow_border > 0.5)
-		stain = spectrum(hue_border + flow_waves * atan2(pl.y - center.y, pl.x - center.x));
-	float chroma = max(stain.r, max(stain.g, stain.b)) - min(stain.r, min(stain.g, stain.b));
-	float3 lit = lerp(stain, float3(1.0, 1.0, 1.0), 0.3); // the edges catch the light
-	col = lerp(col, stain, pane * (0.13 + 0.09 * high + 0.45 * chroma));
-	col = lerp(col, lit, saturate(1.25 - abs(d - rim + 0.75)) * (0.25 + 0.45 * high + 0.3 * chroma));
-	col = lerp(col, lit, saturate(1.25 - abs(d - 1.25)) * (0.20 + 0.30 * high + 0.35 * chroma));
+		bcol = spectrum(hue_border + flow_waves * atan2(pl.y - center.y, pl.x - center.x));
+	col = neon_edge(col, d, bcol);
 
 	// A trace of grain stops the smooth gradients from banding in the video.
 	col += (frac(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453) - 0.5) / 160.0;
