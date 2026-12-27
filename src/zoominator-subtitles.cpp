@@ -8,6 +8,7 @@
 
 #include <memory>
 
+#include <QComboBox>
 #include <QDialog>
 #include <QDir>
 #include <QFile>
@@ -212,10 +213,24 @@ void open(const QString &video, int model, int perLine, int maxChars, int lines)
 	dialog->resize(680, 520);
 
 	auto *lay = new QVBoxLayout(dialog);
-	auto *status = new QLabel(text("Subtitles.Working"), dialog);
+	auto *status = new QLabel(text("Subtitles.Ready"), dialog);
 	status->setWordWrap(true);
 	status->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	lay->addWidget(status);
+
+	/* Nothing runs until Start is pressed, so that these can be set first. */
+	auto *top = new QHBoxLayout;
+	top->addWidget(new QLabel(text("Subtitles.Model"), dialog));
+	auto *comboModel = new QComboBox(dialog);
+	comboModel->addItem(text("Subtitles.ModelFa"));
+	comboModel->addItem(text("Subtitles.ModelEnFa"));
+	comboModel->setCurrentIndex(model);
+	top->addWidget(comboModel);
+	auto *start = new QPushButton(text("Subtitles.Start"), dialog);
+	start->setAutoDefault(false);
+	top->addWidget(start);
+	top->addStretch(1);
+	lay->addLayout(top);
 
 	/* How the words are cut into lines, changeable at any time without transcribing again. */
 	auto *split = new QHBoxLayout;
@@ -225,7 +240,6 @@ void open(const QString &video, int model, int perLine, int maxChars, int lines)
 		spin->setRange(lowest, highest);
 		spin->setValue(value);
 		spin->setKeyboardTracking(false);
-		spin->setEnabled(false);
 		split->addWidget(spin);
 		split->addSpacing(12);
 		return spin;
@@ -283,6 +297,8 @@ void open(const QString &video, int model, int perLine, int maxChars, int lines)
 		}
 	};
 	const auto resplit = [status, words, cues, typed, fill]() {
+		if (words->isEmpty())
+			return; /* nothing transcribed yet: the numbers are just being set */
 		*words = corrected(*words, *cues, typed());
 		fill();
 		status->setText(text("Subtitles.Changed"));
@@ -304,19 +320,26 @@ void open(const QString &video, int model, int perLine, int maxChars, int lines)
 	const QString program = programPath();
 	if (program.isEmpty()) {
 		status->setText(text("Subtitles.NoProgram"));
+		start->setEnabled(false);
 		dialog->show();
 		return;
 	}
 
 	auto *process = new QProcess(dialog);
-	QObject::connect(process, &QProcess::errorOccurred, dialog, [process, status](QProcess::ProcessError error) {
-		if (error == QProcess::FailedToStart)
-			status->setText(text("Subtitles.Failed").arg(process->errorString()));
-	});
+	QObject::connect(process, &QProcess::errorOccurred, dialog,
+			 [process, status, start, comboModel](QProcess::ProcessError error) {
+				 if (error != QProcess::FailedToStart)
+					 return;
+				 status->setText(text("Subtitles.Failed").arg(process->errorString()));
+				 start->setEnabled(true);
+				 comboModel->setEnabled(true);
+			 });
 	QObject::connect(
 		process, &QProcess::finished, dialog,
-		[process, status, save, words, cues, fill, spinWords, spinChars, spinLines,
-		 srtPath](int code, QProcess::ExitStatus how) {
+		[process, status, start, comboModel, save, words, cues, fill, srtPath](int code,
+										       QProcess::ExitStatus how) {
+			comboModel->setEnabled(true);
+			start->setEnabled(true);
 			if (how != QProcess::NormalExit || code != 0) {
 				const QString why = QString::fromUtf8(process->readAllStandardError()).trimmed();
 				status->setText(
@@ -330,8 +353,9 @@ void open(const QString &video, int model, int perLine, int maxChars, int lines)
 			}
 			fill();
 			save->setEnabled(true);
-			for (QSpinBox *spin : {spinWords, spinChars, spinLines})
-				spin->setEnabled(true);
+			/* Again only for another model: the same one would give the same words, without the corrections. */
+			start->setEnabled(false);
+			start->setText(text("Subtitles.Again"));
 			/* Written at once so nothing is lost; a file that is already there may hold corrections. */
 			if (!QFileInfo::exists(srtPath))
 				writeSrt(srtPath, *cues);
@@ -342,8 +366,19 @@ void open(const QString &video, int model, int perLine, int maxChars, int lines)
 		process->disconnect();
 		process->kill();
 	});
-	process->start(program,
-		       {QDir::toNativeSeparators(video), model == 1 ? QStringLiteral("en-fa") : QStringLiteral("fa")});
+	QObject::connect(comboModel, &QComboBox::currentIndexChanged, dialog, [start]() { start->setEnabled(true); });
+	QObject::connect(start, &QPushButton::clicked, dialog, [=]() {
+		start->setEnabled(false);
+		comboModel->setEnabled(false);
+		save->setEnabled(false);
+		words->clear();
+		cues->clear();
+		table->setRowCount(0);
+		status->setText(text("Subtitles.Working"));
+		const bool both = comboModel->currentIndex() == 1;
+		process->start(program, {QDir::toNativeSeparators(video),
+					 both ? QStringLiteral("en-fa") : QStringLiteral("fa")});
+	});
 	dialog->show();
 	/* In case the next recording starts while this window is still open. */
 	zoominator_hide_from_capture((quintptr)dialog->winId());

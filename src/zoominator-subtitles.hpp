@@ -25,7 +25,7 @@ QString toSrt(const QList<Cue> &cues);
 /* The program in the plugin's data folder (cmake/stt.cmake). */
 QString programPath();
 
-/* Opens a window that transcribes `video` with `model` (0: Persian, 1: Persian and English), lets the lines be corrected and re-split, and saves them as .srt beside the
+/* Opens a window that, when Start is pressed, transcribes `video` with `model` (0: Persian, 1: Persian and English), lets the lines be corrected and re-split, and saves them as .srt beside the
  * video. */
 void open(const QString &video, int model, int perLine, int maxChars, int lines);
 void closeAll();
