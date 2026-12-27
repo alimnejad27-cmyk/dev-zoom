@@ -53,6 +53,7 @@ private:
 	void buildMouseTab();
 	void buildLookTab();
 	void buildRecordTab();
+	void buildSubtitleTab();
 	void buildReelsTab(); /* zoominator-reels-tab.cpp */
 	void buildKeysTab();  /* zoominator-shortcuts-tab.cpp */
 	void buildTargetSection(QWidget *page, QVBoxLayout *lay);
@@ -72,7 +73,6 @@ private:
 	void buildKeyDisplaySection(QWidget *page, QVBoxLayout *lay);
 	void buildOutputScreenSection(QWidget *page, QVBoxLayout *lay);
 	void buildGuideSection(QWidget *page, QVBoxLayout *lay);
-	void buildSubtitleSection(QWidget *page, QVBoxLayout *lay);
 	void buildDeveloperSection(QWidget *page, QVBoxLayout *lay);
 	void buildPresetsTab();
 	void buildSourcesTab();
@@ -201,6 +201,7 @@ private:
 	QCheckBox *chkDebug = nullptr;
 	QCheckBox *chkSubtitles = nullptr;
 	class QSpinBox *spinSubtitleWords = nullptr;
+	class QSpinBox *spinSubtitleChars = nullptr;
 	class QSpinBox *spinSubtitleLines = nullptr;
 	QSpinBox *spCountdown = nullptr;
 	QCheckBox *chkCountdownDefault = nullptr;

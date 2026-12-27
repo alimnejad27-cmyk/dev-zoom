@@ -1,5 +1,5 @@
 /* Subtitles after a recording: runs zoominator-stt (tools/stt) on the video as its own program, shows the lines for
- * correction and writes them as an .srt file beside the video. The video itself is never changed. */
+ * correction and writes them as an .srt file in OBS's recording folder. The video itself is never changed. */
 #include "zoominator-subtitles.hpp"
 #include "zoominator-internal.hpp"
 
@@ -21,6 +21,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QSpinBox>
 #include <QStyledItemDelegate>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -103,23 +104,34 @@ QList<Cue> parseSrt(const QString &srt)
 	return cues;
 }
 
-QList<Cue> intoLines(const QList<Cue> &words, int perLine, int lines)
+QList<Cue> intoLines(const QList<Cue> &words, int perLine, int maxChars, int lines)
 {
 	static const QString ends = QStringLiteral(".!?\u061F");
 	perLine = std::max(perLine, 1);
-	const int most = perLine * std::max(lines, 1);
+	lines = std::max(lines, 1);
 	QList<Cue> out;
-	int count = 0;
+	int inLine = 0, line = 0;
+	qsizetype chars = 0;
 	for (const Cue &word : words) {
-		const bool fresh = out.isEmpty() || count >= most || word.start - out.last().end > kPauseMs ||
-				   ends.contains(out.last().text.back());
+		const bool full = inLine >= perLine || (maxChars > 0 && chars + 1 + word.text.size() > maxChars);
+		const bool fresh = out.isEmpty() || word.start - out.last().end > kPauseMs ||
+				   ends.contains(out.last().text.back()) || (full && line + 1 >= lines);
 		if (fresh) {
 			out.append(word);
-			count = 1;
+			line = 0;
 		} else {
-			out.last().text += QLatin1Char(count % perLine ? ' ' : '\n') + word.text;
+			out.last().text += QLatin1Char(full ? '\n' : ' ') + word.text;
 			out.last().end = word.end;
-			++count;
+			++out.last().words;
+			if (full)
+				++line;
+		}
+		if (fresh || full) {
+			inLine = 1;
+			chars = word.text.size();
+		} else {
+			++inLine;
+			chars += 1 + word.text.size();
 		}
 	}
 	for (qsizetype i = 0; i < out.size(); ++i) {
@@ -127,6 +139,39 @@ QList<Cue> intoLines(const QList<Cue> &words, int perLine, int lines)
 		if (i + 1 < out.size())
 			end = std::min(end, std::max(out[i + 1].start, out[i].end));
 		out[i].end = end;
+	}
+	return out;
+}
+
+QList<Cue> corrected(const QList<Cue> &words, const QList<Cue> &cues, const QStringList &texts)
+{
+	static const QRegularExpression space(QStringLiteral("\\s+"));
+	QList<Cue> out;
+	qsizetype at = 0;
+	for (qsizetype i = 0; i < cues.size() && i < texts.size(); ++i) {
+		const QList<Cue> said = words.mid(at, cues[i].words);
+		at += cues[i].words;
+		if (said.isEmpty() || texts[i] == cues[i].text) {
+			out += said;
+			continue;
+		}
+		const QStringList typed = texts[i].split(space, Qt::SkipEmptyParts);
+		if (typed.size() == said.size()) {
+			/* Words were only corrected: each keeps its own time. */
+			for (qsizetype w = 0; w < typed.size(); ++w)
+				out.append({said[w].start, said[w].end, typed[w]});
+			continue;
+		}
+		/* Words were added or removed: the cue's time is shared out by their length. */
+		qint64 total = 0, before = 0;
+		for (const QString &word : typed)
+			total += word.size();
+		const qint64 start = said.first().start, span = said.last().end - start;
+		for (const QString &word : typed) {
+			const qint64 from = start + span * before / total;
+			before += word.size();
+			out.append({from, start + span * before / total, word});
+		}
 	}
 	return out;
 }
@@ -157,7 +202,7 @@ QString programPath()
 	return program;
 }
 
-void open(const QString &video, int perLine, int lines)
+void open(const QString &video, int perLine, int maxChars, int lines)
 {
 	auto *dialog = new QDialog(static_cast<QWidget *>(obs_frontend_get_main_window()));
 	windows.removeAll(nullptr);
@@ -171,6 +216,26 @@ void open(const QString &video, int perLine, int lines)
 	status->setWordWrap(true);
 	status->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	lay->addWidget(status);
+
+	/* How the words are cut into lines, changeable at any time without transcribing again. */
+	auto *split = new QHBoxLayout;
+	const auto number = [dialog, split](const char *label, int lowest, int highest, int value) {
+		split->addWidget(new QLabel(text(label), dialog));
+		auto *spin = new QSpinBox(dialog);
+		spin->setRange(lowest, highest);
+		spin->setValue(value);
+		spin->setKeyboardTracking(false);
+		spin->setEnabled(false);
+		split->addWidget(spin);
+		split->addSpacing(12);
+		return spin;
+	};
+	QSpinBox *spinWords = number("Subtitles.WordsPerLine", 1, 20, perLine);
+	QSpinBox *spinChars = number("Subtitles.CharsPerLine", 0, 80, maxChars);
+	spinChars->setSpecialValueText(text("Subtitles.NoLimit"));
+	QSpinBox *spinLines = number("Subtitles.Lines", 1, 3, lines);
+	split->addStretch(1);
+	lay->addLayout(split);
 	auto *table = new QTableWidget(0, 2, dialog);
 	table->setHorizontalHeaderLabels({text("Subtitles.Time"), text("Subtitles.Line")});
 	table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
@@ -192,15 +257,53 @@ void open(const QString &video, int perLine, int lines)
 	lay->addLayout(buttons);
 	QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
 
+	/* Into the folder OBS records to, under the video's name. */
 	const QFileInfo info(video);
-	const QString srtPath = info.dir().filePath(info.completeBaseName() + QStringLiteral(".srt"));
-	auto cues = std::make_shared<QList<Cue>>();
+	char *folder = obs_frontend_get_current_record_output_path();
+	QString target = QString::fromUtf8(folder ? folder : "");
+	bfree(folder);
+	if (target.isEmpty() || !QDir(target).exists())
+		target = info.absolutePath();
+	const QString srtPath = QDir(target).filePath(info.completeBaseName() + QStringLiteral(".srt"));
 
-	QObject::connect(save, &QPushButton::clicked, dialog, [table, status, cues, srtPath]() {
-		/* A cell still being typed into is committed when the button takes the focus. */
+	auto words = std::make_shared<QList<Cue>>();
+	auto cues = std::make_shared<QList<Cue>>();
+	const auto typed = [table]() {
+		QStringList texts;
 		for (int row = 0; row < table->rowCount(); ++row)
-			(*cues)[row].text = table->item(row, 1)->text();
-		status->setText(text(writeSrt(srtPath, *cues) ? "Subtitles.Saved" : "Subtitles.SaveFailed")
+			texts << table->item(row, 1)->text();
+		return texts;
+	};
+	const auto fill = [table, words, cues, spinWords, spinChars, spinLines]() {
+		*cues = intoLines(*words, spinWords->value(), spinChars->value(), spinLines->value());
+		table->setRowCount((int)cues->size());
+		for (int row = 0; row < table->rowCount(); ++row) {
+			const Cue &cue = cues->at(row);
+			auto *time = new QTableWidgetItem(
+				stamp(cue.start).mid(3, 7).replace(QLatin1Char(','), QLatin1Char('.'))); /* mm:ss.t */
+			time->setFlags(Qt::ItemIsEnabled);
+			auto *line = new QTableWidgetItem(cue.text);
+			line->setTextAlignment(Qt::AlignRight | Qt::AlignAbsolute | Qt::AlignVCenter);
+			table->setItem(row, 0, time);
+			table->setItem(row, 1, line);
+		}
+	};
+	const auto resplit = [status, words, cues, typed, fill]() {
+		*words = corrected(*words, *cues, typed());
+		fill();
+		status->setText(text("Subtitles.Changed"));
+	};
+	for (QSpinBox *spin : {spinWords, spinChars, spinLines})
+		QObject::connect(spin, &QSpinBox::valueChanged, dialog, resplit);
+
+	QObject::connect(save, &QPushButton::clicked, dialog, [status, cues, typed, srtPath]() {
+		/* A cell still being typed into is committed when the button takes the focus. A copy is written:
+		 * `cues` stays as it was split, so that corrections are still seen at the next re-split. */
+		QList<Cue> out = *cues;
+		const QStringList texts = typed();
+		for (qsizetype row = 0; row < out.size(); ++row)
+			out[row].text = texts[row];
+		status->setText(text(writeSrt(srtPath, out) ? "Subtitles.Saved" : "Subtitles.SaveFailed")
 					.arg(QDir::toNativeSeparators(srtPath)));
 	});
 
@@ -218,31 +321,23 @@ void open(const QString &video, int perLine, int lines)
 	});
 	QObject::connect(
 		process, &QProcess::finished, dialog,
-		[process, table, status, save, cues, srtPath, perLine, lines](int code, QProcess::ExitStatus how) {
+		[process, status, save, words, cues, fill, spinWords, spinChars, spinLines,
+		 srtPath](int code, QProcess::ExitStatus how) {
 			if (how != QProcess::NormalExit || code != 0) {
 				const QString why = QString::fromUtf8(process->readAllStandardError()).trimmed();
 				status->setText(
 					text("Subtitles.Failed").arg(why.isEmpty() ? QString::number(code) : why));
 				return;
 			}
-			*cues = intoLines(parseSrt(QString::fromUtf8(process->readAllStandardOutput())), perLine,
-					  lines);
-			if (cues->isEmpty()) {
+			*words = parseSrt(QString::fromUtf8(process->readAllStandardOutput()));
+			if (words->isEmpty()) {
 				status->setText(text("Subtitles.NoSpeech"));
 				return;
 			}
-			table->setRowCount((int)cues->size());
-			for (int row = 0; row < table->rowCount(); ++row) {
-				const Cue &cue = cues->at(row);
-				auto *time = new QTableWidgetItem(stamp(cue.start).mid(3, 7).replace(
-					QLatin1Char(','), QLatin1Char('.'))); /* mm:ss.t */
-				time->setFlags(Qt::ItemIsEnabled);
-				auto *line = new QTableWidgetItem(cue.text);
-				line->setTextAlignment(Qt::AlignRight | Qt::AlignAbsolute | Qt::AlignVCenter);
-				table->setItem(row, 0, time);
-				table->setItem(row, 1, line);
-			}
+			fill();
 			save->setEnabled(true);
+			for (QSpinBox *spin : {spinWords, spinChars, spinLines})
+				spin->setEnabled(true);
 			/* Written at once so nothing is lost; a file that is already there may hold corrections. */
 			if (!QFileInfo::exists(srtPath))
 				writeSrt(srtPath, *cues);
