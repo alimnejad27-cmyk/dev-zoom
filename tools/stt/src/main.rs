@@ -1,12 +1,18 @@
-// zoominator-stt <video or audio file>
+// zoominator-stt <video or audio file> [fa|en-fa]
+//
+// The second argument picks the model: "fa" (Persian only, the default) or "en-fa" (Persian and English, which also
+// writes punctuation). The speech is taken as Persian with either.
 //
 // Writes the Persian words spoken in the file to stdout as SubRip, one cue per word. It reads that one file and
 // does nothing else: no network, no other files, no keyboard or clipboard.
 //
-// Derived from src/asr/file.rs, engine.rs and worker.rs of dictor-fa (https://github.com/Nassami1/dictor-fa),
-// GPL-3.0-or-later. DICTOR_DIR is its source tree, set at build time.
+// The recognizer and its Persian model are tinyasr (https://github.com/dkaraush/tinyasr), GPL-3.0-or-later. The
+// audio reading is derived from src/asr/file.rs of dictor-fa (https://github.com/Nassami1/dictor-fa), GPL-3.0-or-later.
+// TINYASR_DIR is the tinyasr source tree, set at build time.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
+
+mod resample;
 
 use std::fs::File;
 use std::io::{Read, Write};
@@ -17,15 +23,11 @@ use symphonia::core::codecs::registry::CodecRegistry;
 use symphonia::core::common::Tier;
 use symphonia::core::formats::{FormatOptions, TrackType, probe::Hint};
 use symphonia::core::io::MediaSourceStream;
-use tinyasr::{Event, Files, Models, Options, Session, Word};
+use tinyasr::{DEFAULT_BEAM, Files, Models, Transcription, Word};
 
-#[allow(dead_code)]
-mod resample {
-    include!(concat!(env!("DICTOR_DIR"), "/src/audio/resample.rs"));
-}
-
-const ASR: &[u8] = include_bytes!(concat!(env!("DICTOR_DIR"), "/assets/models/en-fa.tzf.gz"));
-const VAD: &[u8] = include_bytes!(concat!(env!("DICTOR_DIR"), "/assets/models/silero_vad.onnx.gz"));
+const PERSIAN: &[u8] = include_bytes!(concat!(env!("TINYASR_DIR"), "/models/fa.tzf.gz"));
+const PERSIAN_ENGLISH: &[u8] = include_bytes!(concat!(env!("TINYASR_DIR"), "/models/en-fa.tzf.gz"));
+const VAD: &[u8] = include_bytes!(concat!(env!("TINYASR_DIR"), "/models/silero_vad.onnx.gz"));
 
 fn unpack(packed: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
@@ -35,24 +37,23 @@ fn unpack(packed: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-fn keep(words: &mut Vec<Word>, events: Vec<Event>) {
-    for event in events {
-        if let Event::Commit(new) = event {
-            for word in new {
-                match words.last_mut() {
-                    // A piece of the word before it (an ending or a punctuation mark).
-                    Some(last) if word.join => {
-                        last.text.push_str(&word.text);
-                        last.end = word.end;
-                    }
-                    _ => words.push(word),
+// Takes the pieces (cut at pauses) that are ready.
+fn keep(words: &mut Vec<Word>, recognizer: &mut Transcription) {
+    for piece in recognizer {
+        for word in piece {
+            match words.last_mut() {
+                // A piece of the word before it (an ending or a punctuation mark).
+                Some(last) if word.join => {
+                    last.text.push_str(&word.text);
+                    last.end = word.end;
                 }
+                _ => words.push(word),
             }
         }
     }
 }
 
-fn transcribe(path: &Path) -> Result<Vec<Word>, String> {
+fn transcribe(path: &Path, model: &[u8]) -> Result<Vec<Word>, String> {
     let file = File::open(path).map_err(|error| format!("Could not open file: {error}"))?;
     let stream = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
@@ -79,23 +80,14 @@ fn transcribe(path: &Path) -> Result<Vec<Word>, String> {
         .map_err(|error| format!("Unsupported audio codec: {error}"))?;
 
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let (asr, vad) = (unpack(ASR)?, unpack(VAD)?);
+    let (asr, vad) = (unpack(model)?, unpack(VAD)?);
     let mut models = Models::load(Files { asr: &asr, vad: &vad })
         .map_err(|error| format!("Could not load the model: {error}"))?;
     // One core is left free for everything else on the computer.
     models.set_threads(cores.saturating_sub(1).clamp(1, 4));
-    let started = std::time::Instant::now();
-    let mut session = Session::new(
-        &models,
-        &["fa"],
-        Options {
-            start_lang: "fa".to_string(),
-            clock: Some(Box::new(move || started.elapsed().as_secs_f64())),
-            decode_rtf: 0.1,
-            beam: tinyasr::DEFAULT_BEAM,
-            low_cpu: cores <= 4,
-        },
-    );
+    // The whole sentence is known when it is decoded, which is more accurate than following live speech.
+    let mut recognizer = Transcription::new(&models, "fa", DEFAULT_BEAM)
+        .map_err(|error| format!("Could not start recognition: {error}"))?;
 
     let mut words = Vec::new();
     let mut samples = Vec::<f32>::new();
@@ -118,7 +110,7 @@ fn transcribe(path: &Path) -> Result<Vec<Word>, String> {
         if filter.as_ref().is_some_and(|(previous, _)| *previous != rate)
             && let Some((_, mut previous)) = filter.take()
         {
-            keep(&mut words, session.push(&previous.finish()));
+            recognizer.push(&previous.finish());
         }
         let (_, resampler) =
             filter.get_or_insert_with(|| (rate, resample::Resampler16k::new(rate)));
@@ -130,14 +122,15 @@ fn transcribe(path: &Path) -> Result<Vec<Word>, String> {
             }
         }
         for chunk in samples.chunks((rate as usize / 25) * channels) {
-            let (pcm, _) = resampler.push(chunk, channels);
-            keep(&mut words, session.push(&pcm));
+            recognizer.push(&resampler.push(chunk, channels));
+            keep(&mut words, &mut recognizer);
         }
     }
     if let Some((_, resampler)) = &mut filter {
-        keep(&mut words, session.push(&resampler.finish()));
-        keep(&mut words, session.finish());
+        recognizer.push(&resampler.finish());
     }
+    recognizer.finish();
+    keep(&mut words, &mut recognizer);
     Ok(words)
 }
 
@@ -153,11 +146,18 @@ fn stamp(seconds: f32) -> String {
 }
 
 fn main() {
-    let Some(path) = std::env::args_os().nth(1) else {
-        eprintln!("usage: zoominator-stt <file>");
+    let mut args = std::env::args_os().skip(1);
+    let path = args.next();
+    let model = match args.next().as_ref().map(|name| name.to_str()) {
+        None | Some(Some("fa")) => Some(PERSIAN),
+        Some(Some("en-fa")) => Some(PERSIAN_ENGLISH),
+        _ => None,
+    };
+    let (Some(path), Some(model)) = (path, model) else {
+        eprintln!("usage: zoominator-stt <file> [fa|en-fa]");
         std::process::exit(2);
     };
-    match transcribe(Path::new(&path)) {
+    match transcribe(Path::new(&path), model) {
         Ok(words) => {
             let mut out = std::io::stdout().lock();
             for (number, word) in words.iter().enumerate() {

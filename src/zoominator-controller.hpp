@@ -133,6 +133,7 @@ public:
 	QString screenKey;
 	/* Subtitles (zoominator-subtitles.cpp): made after each recording, with tools/stt. */
 	bool subtitlesAfterRecording = false;
+	int subtitleModel = 0; /* 0: Persian only, 1: Persian and English */
 	int subtitleWordsPerLine = 5;
 	int subtitleCharsPerLine = 0; /* 0: no limit */
 	int subtitleLines = 1;

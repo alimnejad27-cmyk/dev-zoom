@@ -114,6 +114,7 @@ constexpr double kNoMax = (double)std::numeric_limits<int>::max();
 
 constexpr ScalarSetting kScalarSettings[] = {
 	{"subtitles_after_recording", FIELD(subtitlesAfterRecording), nullptr, nullptr, nullptr, 0, 0, 1},
+	{"subtitle_model", nullptr, FIELD(subtitleModel), nullptr, nullptr, 0, 0, 1},
 	{"subtitle_words_per_line", nullptr, FIELD(subtitleWordsPerLine), nullptr, nullptr, 5, 1, 20},
 	{"subtitle_chars_per_line", nullptr, FIELD(subtitleCharsPerLine), nullptr, nullptr, 0, 0, 80},
 	{"subtitle_lines", nullptr, FIELD(subtitleLines), nullptr, nullptr, 1, 1, 3},

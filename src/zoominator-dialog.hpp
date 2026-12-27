@@ -200,6 +200,7 @@ private:
 	QSpinBox *spFocusCone = nullptr;
 	QCheckBox *chkDebug = nullptr;
 	QCheckBox *chkSubtitles = nullptr;
+	class QComboBox *comboSubtitleModel = nullptr;
 	class QSpinBox *spinSubtitleWords = nullptr;
 	class QSpinBox *spinSubtitleChars = nullptr;
 	class QSpinBox *spinSubtitleLines = nullptr;

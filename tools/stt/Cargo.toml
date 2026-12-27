@@ -1,5 +1,5 @@
-# The speech-to-text program behind the subtitles. It is put together from the parts of dictor-fa that turn a file
-# into words; cmake/stt.cmake fetches those from one fixed commit and builds this beside them.
+# The speech-to-text program behind the subtitles: tinyasr and its Persian model, plus reading a video's sound.
+# cmake/stt.cmake fetches tinyasr at one fixed commit and builds this beside it.
 [package]
 name = "zoominator-stt"
 version = "1.0.0"
@@ -8,7 +8,7 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [dependencies]
-tinyasr = { path = "../dictor-fa/vendor/tinyasr" }
+tinyasr = { path = "../tinyasr" }
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 symphonia = { version = "0.6.1", default-features = false, features = ["aac", "aiff", "alac", "caf", "flac", "isomp4", "mkv", "mp3", "ogg", "pcm", "vorbis", "wav"] }
 symphonia-opus = "0.1.1"
