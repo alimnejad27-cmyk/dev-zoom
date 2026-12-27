@@ -1153,7 +1153,7 @@ void ZoominatorDialog::buildFrameSection(QWidget *page, QVBoxLayout *lay)
 void ZoominatorDialog::syncFrameFields()
 {
 	const bool on = chkFrame->isChecked();
-	/* Glass brings its own edge and shadow: the background colour tints it, the border colour (or ARGB) its rim. */
+	/* Glass makes its own background, tinted by the background colour; border and glow work as in the other styles. */
 	const int mode = cmbFrameBgMode->currentData().toInt();
 	const bool plain = on && mode != 3;
 	/* A rainbow replaces the colours it covers, so those fields are not used. */
@@ -1163,10 +1163,10 @@ void ZoominatorDialog::syncFrameFields()
 	btnFrameBg->setEnabled(bgColours || (on && mode == 3));
 	btnFrameBg2->setEnabled(bgColours && mode != 0);
 	spFrameBgAngle->setEnabled(bgColours && mode == 1);
-	spFrameBorder->setEnabled(plain);
+	spFrameBorder->setEnabled(on);
 	spFrameRadius->setEnabled(on);
-	spFrameGlow->setEnabled(plain);
-	spFrameGlowPct->setEnabled(plain);
+	spFrameGlow->setEnabled(on);
+	spFrameGlowPct->setEnabled(on);
 	chkFrameBgRainbow->setEnabled(plain);
 	chkFrameBorderRainbow->setEnabled(on);
 	spFrameRainbowSec->setEnabled((plain && chkFrameBgRainbow->isChecked()) ||
