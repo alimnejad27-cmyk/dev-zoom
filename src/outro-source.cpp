@@ -30,7 +30,15 @@ namespace {
 constexpr const char *kId = "zoominator_outro";
 constexpr const char *kSplitId = "zoominator_split_overlay";
 /* The chat slides up from the bottom like an app opening, and back down on leaving. */
-constexpr double kSlideInSec = 0.45, kSlideOutSec = 0.35;
+/* How far a slide is at p (0..1): starts gently, speeds up and settles gently. */
+double eased(double p)
+{
+	p = std::clamp(p, 0.0, 1.0);
+	return p < 0.5 ? 4.0 * p * p * p : 1.0 - std::pow(2.0 - 2.0 * p, 3.0) / 2.0;
+}
+
+/* How long the seam light takes to fade once the halves have met, seconds. */
+constexpr double kSeamFadeSec = 0.45;
 
 /* The painted parts of the chat. */
 enum Piece {
@@ -48,6 +56,7 @@ enum Piece {
 	InputIcons,
 	Send,
 	Blank, /* where the webcam goes, for when there is none */
+	Seam,  /* the light on the inner edge of a half */
 	PieceCount
 };
 
@@ -57,8 +66,10 @@ constexpr double kRefW = 1080.0, kRefH = 1920.0;
 struct Look {
 	QString headline, line, button, reply, handle;
 	QColor background;
-	int camSize = 38; /* diameter of the large webcam, share of the column width, % */
-	int camY = 27;    /* middle of the large webcam, share of the column height, % */
+	int camSize = 38;   /* diameter of the large webcam, share of the column width, % */
+	int camY = 27;      /* middle of the large webcam, share of the column height, % */
+	int slideMs = 900;  /* time to come in, and the same to leave */
+	bool halves = true; /* in as two halves from the sides, instead of from the bottom */
 };
 
 /* A painted part: its texture and where it goes, in canvas pixels. */
@@ -73,6 +84,7 @@ struct Data {
 	gs_eparam_t *pImage = nullptr, *pOpacity = nullptr;
 	gs_effect_t *circle = nullptr;     /* outro.effect */
 	gs_texrender_t *camShot = nullptr; /* graphics thread only */
+	gs_texrender_t *screen = nullptr;  /* the whole chat, to cut in two; graphics thread only */
 
 	std::mutex mutex; /* guards look, dirty, the canvas size and the webcam */
 	Look look;
@@ -443,6 +455,26 @@ void buildTextures(Data *d, int cw, int ch)
 		put(Send, image, 92, barTop + 26);
 	}
 
+	{
+		/* A thin line of light with a soft glow, the full height of the canvas. */
+		const double tall = ch / scale;
+		QImage image = blankImage(56, tall, scale);
+		RefPainter p(image, scale);
+		QLinearGradient colors(0, 0, 0, tall);
+		colors.setColorAt(0.0, QColor(0x4f, 0x5b, 0xd5));
+		colors.setColorAt(0.35, QColor(0x96, 0x2f, 0xbf));
+		colors.setColorAt(0.65, QColor(0xd6, 0x29, 0x76));
+		colors.setColorAt(1.0, QColor(0xfa, 0x7e, 0x1e));
+		p.setBrush(colors);
+		for (int i = 0; i < 6; ++i) {
+			const double width = 56.0 - 9.0 * i;
+			p.setOpacity(i == 5 ? 1.0 : 0.05 + 0.04 * i);
+			p.drawRect(QRectF((56.0 - width) / 2.0, 0, width, tall));
+		}
+		p.end();
+		put(Seam, image, 0, -top / scale);
+	}
+
 	const uint8_t pixel[4] = {(uint8_t)look.background.blue(), (uint8_t)look.background.green(),
 				  (uint8_t)look.background.red(), 255};
 	const uint8_t *bits = pixel;
@@ -572,7 +604,7 @@ void show(Data *d)
 	obs_source_release(sceneSource);
 }
 
-/* Slides the outro in, or slides it out and then lets go of the webcam. */
+/* Brings the outro in, or takes it out and then lets go of the webcam. */
 void toggle(Data *d)
 {
 	if (d->busy)
@@ -585,7 +617,12 @@ void toggle(Data *d)
 	d->busy = true;
 	d->leavingSince = os_gettime_ns();
 	obs_weak_source_t *weak = obs_source_get_weak_source(d->context);
-	QTimer::singleShot((int)(kSlideOutSec * 1000.0), qApp, [d, weak]() {
+	int slideMs = 0;
+	{
+		std::lock_guard<std::mutex> lock(d->mutex);
+		slideMs = d->look.slideMs;
+	}
+	QTimer::singleShot(slideMs, qApp, [d, weak]() {
 		/* The source may have been removed while it was sliding out. */
 		if (obs_source_t *alive = obs_weak_source_get_source(weak)) {
 			/* hide() already ran if the scene changed in the meantime. */
@@ -650,6 +687,8 @@ void update(void *data, obs_data_t *settings)
 	look.background = colorFromObs(obs_data_get_int(settings, "background"));
 	look.camSize = (int)obs_data_get_int(settings, "cam_size");
 	look.camY = (int)obs_data_get_int(settings, "cam_y");
+	look.slideMs = (int)obs_data_get_int(settings, "slide_ms");
+	look.halves = strcmp(obs_data_get_string(settings, "entry"), "bottom") != 0;
 	d->camName = text("cam");
 
 	std::lock_guard<std::mutex> lock(d->mutex);
@@ -715,6 +754,7 @@ void destroy(void *data)
 		gs_texture_destroy(part.texture);
 	gs_texture_destroy(d->backdrop);
 	gs_texrender_destroy(d->camShot);
+	gs_texrender_destroy(d->screen);
 	gs_effect_destroy(d->effect);
 	gs_effect_destroy(d->circle);
 	obs_leave_graphics();
@@ -812,55 +852,12 @@ void drawCircle(Data *d, gs_texture_t *picture, uint32_t flip, float cx, float c
 	gs_matrix_pop();
 }
 
-void render(void *data, gs_effect_t *)
+/* The whole chat at the canvas' size, t seconds into its messages. */
+void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, double camX, double camY, double camSize,
+	      double t)
 {
-	auto *d = static_cast<Data *>(data);
-	const uint64_t since = d->shownSince.load();
-	obs_video_info ovi = {};
-	if (!since || !obs_get_video_info(&ovi))
-		return;
-	const int cw = (int)ovi.base_width;
-	const int ch = (int)ovi.base_height;
-	obs_source_t *cam = nullptr;
-	float share = 1.0f;
-	obs_sceneitem_crop crop = {};
-	uint32_t flip = 0;
-	double camX, camY, camSize;
-	{
-		std::lock_guard<std::mutex> lock(d->mutex);
-		if (d->dirty || d->canvasW != cw || d->canvasH != ch)
-			buildTextures(d, cw, ch);
-		cam = d->camSource ? obs_source_get_ref(d->camSource) : nullptr;
-		share = d->camShare;
-		crop = d->camCrop;
-		flip = d->camFlip;
-		camPlace(d->look, cw, ch, camSize, camX, camY);
-	}
-
-	const uint64_t now = os_gettime_ns();
-	const double age = (double)(now - since) / 1.0e9;
-	/* The messages start as the slide settles. */
-	const double t = age - 0.35;
-	/* How far below its place the chat is: it eases into place and accelerates away. */
-	const double in = 1.0 - std::clamp(age / kSlideInSec, 0.0, 1.0);
-	const uint64_t leaving = d->leavingSince.load();
-	const double out =
-		leaving && now > leaving ? std::clamp((double)(now - leaving) / 1.0e9 / kSlideOutSec, 0.0, 1.0) : 0.0;
-	const float slide = (float)std::round((double)ch * std::max(in * in * in, out * out * out));
 	const float scale = (float)std::min(cw / kRefW, ch / kRefH);
 	const float big = (float)camSize;
-
-	gs_texture_t *picture = nullptr;
-	if (cam && shootCam(d, cam, share, crop, (uint32_t)std::max(16.0f, std::round(big))))
-		picture = gs_texrender_get_texture(d->camShot);
-	obs_source_release(cam);
-
-	const bool previous = gs_framebuffer_srgb_enabled();
-	gs_enable_framebuffer_srgb(true);
-	gs_blend_state_push();
-	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-	gs_matrix_push();
-	gs_matrix_translate3f(0.0f, slide, 0.0f);
 
 	gs_effect_set_texture_srgb(d->pImage, d->backdrop);
 	gs_effect_set_float(d->pOpacity, 1.0f);
@@ -918,7 +915,105 @@ void render(void *data, gs_effect_t *)
 		drawPart(d, parts[InputIcons], parts[InputIcons].x, parts[InputIcons].y, 1.0f);
 	}
 	popPart(d, parts[ReplyBubble], t, 3.85, 0.0f);
+}
+
+/* The chat cut down the middle, each half "apart" pixels out to its side, lit on the inner edge. */
+void drawHalves(Data *d, int cw, int ch, float apart, float light)
+{
+	gs_texture_t *chat = gs_texrender_get_texture(d->screen);
+	if (!chat)
+		return;
+	const uint32_t leftW = (uint32_t)cw / 2;
+	const uint32_t rightW = (uint32_t)cw - leftW;
+	gs_effect_set_texture_srgb(d->pImage, chat);
+	gs_effect_set_float(d->pOpacity, 1.0f);
+	gs_matrix_push();
+	gs_matrix_translate3f(-apart, 0.0f, 0.0f);
+	while (gs_effect_loop(d->effect, "Draw"))
+		gs_draw_sprite_subregion(chat, 0, 0, 0, leftW, (uint32_t)ch);
 	gs_matrix_pop();
+	gs_effect_set_texture_srgb(d->pImage, chat);
+	gs_effect_set_float(d->pOpacity, 1.0f);
+	gs_matrix_push();
+	gs_matrix_translate3f((float)leftW + apart, 0.0f, 0.0f);
+	while (gs_effect_loop(d->effect, "Draw"))
+		gs_draw_sprite_subregion(chat, 0, leftW, 0, rightW, (uint32_t)ch);
+	gs_matrix_pop();
+
+	const Part &seam = d->parts[Seam];
+	drawPart(d, seam, (float)leftW - apart - seam.w / 2.0f, 0.0f, light);
+	drawPart(d, seam, (float)leftW + apart - seam.w / 2.0f, 0.0f, light);
+}
+
+void render(void *data, gs_effect_t *)
+{
+	auto *d = static_cast<Data *>(data);
+	const uint64_t since = d->shownSince.load();
+	obs_video_info ovi = {};
+	if (!since || !obs_get_video_info(&ovi))
+		return;
+	const int cw = (int)ovi.base_width;
+	const int ch = (int)ovi.base_height;
+	obs_source_t *cam = nullptr;
+	float share = 1.0f;
+	obs_sceneitem_crop crop = {};
+	uint32_t flip = 0;
+	double camX, camY, camSize, slideSec;
+	bool halves = true;
+	{
+		std::lock_guard<std::mutex> lock(d->mutex);
+		if (d->dirty || d->canvasW != cw || d->canvasH != ch)
+			buildTextures(d, cw, ch);
+		cam = d->camSource ? obs_source_get_ref(d->camSource) : nullptr;
+		share = d->camShare;
+		crop = d->camCrop;
+		flip = d->camFlip;
+		camPlace(d->look, cw, ch, camSize, camX, camY);
+		slideSec = std::max(1, d->look.slideMs) / 1000.0;
+		halves = d->look.halves;
+	}
+
+	const uint64_t now = os_gettime_ns();
+	const double age = (double)(now - since) / 1.0e9;
+	/* The messages start as the slide settles. */
+	const double t = age - (slideSec - 0.1);
+	const uint64_t leaving = d->leavingSince.load();
+	const double out = leaving && now > leaving ? eased((double)(now - leaving) / 1.0e9 / slideSec) : 0.0;
+	/* How far the chat is from its place: 1 = wholly off screen. */
+	const float away = (float)std::max(1.0 - eased(age / slideSec), out);
+	const float big = (float)camSize;
+
+	gs_texture_t *picture = nullptr;
+	if (cam && shootCam(d, cam, share, crop, (uint32_t)std::max(16.0f, std::round(big))))
+		picture = gs_texrender_get_texture(d->camShot);
+	obs_source_release(cam);
+
+	const bool previous = gs_framebuffer_srgb_enabled();
+	gs_enable_framebuffer_srgb(true);
+	gs_blend_state_push();
+	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
+	if (!halves) {
+		gs_matrix_push();
+		gs_matrix_translate3f(0.0f, std::round((float)ch * away), 0.0f);
+		drawChat(d, picture, flip, cw, ch, camX, camY, camSize, t);
+		gs_matrix_pop();
+	} else {
+		/* Painted whole first, then drawn as two pieces. */
+		if (!d->screen)
+			d->screen = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+		gs_texrender_reset(d->screen);
+		if (gs_texrender_begin(d->screen, (uint32_t)cw, (uint32_t)ch)) {
+			gs_ortho(0.0f, (float)cw, 0.0f, (float)ch, -100.0f, 100.0f);
+			drawChat(d, picture, flip, cw, ch, camX, camY, camSize, t);
+			gs_texrender_end(d->screen);
+
+			/* The seam light: on while the halves move, fading once they are together. */
+			const double met = std::max(0.0, age - slideSec);
+			const double fade = std::clamp(1.0 - met / kSeamFadeSec, 0.0, 1.0);
+			const double back = std::clamp(out * 8.0, 0.0, 1.0);
+			drawHalves(d, cw, ch, std::round((float)cw / 2.0f * away), (float)std::max(fade, back));
+		}
+	}
 
 	gs_blend_state_pop();
 	gs_enable_framebuffer_srgb(previous);
@@ -949,6 +1044,8 @@ void defaults(obs_data_t *settings)
 	obs_data_set_default_int(settings, "background", 0xFF000000);
 	obs_data_set_default_int(settings, "cam_size", 38);
 	obs_data_set_default_int(settings, "cam_y", 27);
+	obs_data_set_default_int(settings, "slide_ms", 900);
+	obs_data_set_default_string(settings, "entry", "halves");
 }
 
 obs_properties_t *properties(void *data)
@@ -976,6 +1073,11 @@ obs_properties_t *properties(void *data)
 		cam);
 	obs_properties_add_int_slider(props, "cam_size", obs_module_text("Outro.CamSize"), 24, 56, 1);
 	obs_properties_add_int_slider(props, "cam_y", obs_module_text("Outro.CamY"), 22, 34, 1);
+	obs_property_t *entry = obs_properties_add_list(props, "entry", obs_module_text("Outro.Entry"),
+							OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
+	obs_property_list_add_string(entry, obs_module_text("Outro.EntryHalves"), "halves");
+	obs_property_list_add_string(entry, obs_module_text("Outro.EntryBottom"), "bottom");
+	obs_properties_add_int_slider(props, "slide_ms", obs_module_text("Outro.SlideTime"), 300, 2500, 50);
 	obs_properties_add_color(props, "background", obs_module_text("Outro.Background"));
 	obs_properties_add_text(props, "hint", obs_module_text("Outro.Hint"), OBS_TEXT_INFO);
 	return props;
