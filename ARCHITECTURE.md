@@ -44,7 +44,7 @@ over several files so each can be read on its own.
 | `split-transition.cpp/.hpp`, `data/split_transition.effect` | Split screen effect, registered twice: as a scene transition and as an overlay source (hotkey / Play button) |
 | `glass.cpp`, `data/glass_blur.effect` | The blurred backdrop behind the glass of the split and frame. |
 | `title-source.cpp/.hpp`, `data/title.effect` | Feature titles: a source showing one card at a time from a list (hotkeys / buttons); shares `paint-helpers.hpp` with the split effect |
-| `zoominator-subtitles.cpp/.hpp` | Subtitles after a recording: runs `tools/stt` (Rust, built by `cmake/stt.cmake` from a pinned tinyasr engine and Persian model), edit window, `.srt` |
+| `zoominator-subtitles.cpp/.hpp` | Subtitles after a recording: runs `tools/stt` (Rust, built by `cmake/stt.cmake` from a pinned tinyasr engine and Persian model; only with `-DBUNDLE_SUBTITLES=ON`, off by default), edit window, `.srt` |
 | `zoominator-quick-titles.cpp` | Small window, opened by a hotkey, for writing the feature titles |
 | `outro-source.cpp/.hpp`, `data/outro.effect` | Outro: closing shot started by a hotkey; comes over the scene (two halves or from the bottom) and draws a direct-message chat, with the webcam rendered into circles (the scene item is not moved). `zoominator_outro::active` pauses the layer ordering and the webcam layout |
 | `zoominator-input.cpp` | Global keyboard/mouse hooks (per platform) and install/uninstall |
