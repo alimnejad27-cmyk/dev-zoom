@@ -976,6 +976,7 @@ void ZoominatorController::finishZoomOnMainThread()
 		pendingFocusOpacity = 0;
 		pendingCursorVisible = false;
 	}
+	zoominator_dimmask::clearAim();
 
 	obs_source_t *staleRef = nullptr;
 	{

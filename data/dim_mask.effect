@@ -14,6 +14,7 @@ uniform float dist_px;       // camera distance, canvas pixels
 uniform float scl;           // same output scale as the tilt filter
 uniform float tilted;        // 1 = screen is turned, 0 = flat rectangle
 uniform float radius_px;     // corner radius of the screen (the Frame's corner radius), canvas pixels
+uniform float2 shift;        // moves the spotlight inside the image, canvas pixels
 
 sampler_state mask_sampler {
 	Filter   = Linear;
@@ -36,7 +37,8 @@ VertInOut VSDefault(VertInOut vert_in)
 
 float4 PSMask(VertInOut vert_in) : TARGET
 {
-	float4 c = image.Sample(mask_sampler, vert_in.uv);
+	// Outside the image the clamped sampler repeats its edge, which is plain dim.
+	float4 c = image.Sample(mask_sampler, vert_in.uv - shift / item_extent);
 	float2 q = item_origin + vert_in.uv * item_extent;   // this pixel on the canvas
 	float cover = 0.0;
 	float2 pl = q;       // this pixel on the flat screen's own plane

@@ -19,5 +19,9 @@ void clearSheet();
 void setRadius(float radiusPx);
 /* Thread safe. Where the dim image is drawn: its centre and scale on the canvas. */
 void setItem(float centerX, float centerY, float scale);
+/* Thread safe. Where the spotlight belongs in the frame about to be drawn. The item is moved by the Qt timer, a
+ * frame behind the picture, so the filter shifts the image by the difference. Expires after a short while. */
+void setAim(float centerX, float centerY);
+void clearAim();
 
 } // namespace zoominator_dimmask
