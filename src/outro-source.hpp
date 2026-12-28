@@ -3,8 +3,8 @@
 #include <atomic>
 
 /* "Zoominator Outro": the closing shot of a Reel. Its hotkey (or button) plays the split overlay and, while the
- * screen is covered, hides everything behind a clean background, shows the webcam large in the middle and adds a
- * short message with a call to action. The same key brings the scene back. */
+ * screen is covered, shows a direct-message chat over everything: the webcam in a circle, two messages from the
+ * page and then the message the viewer is invited to send. The same key brings the scene back. */
 namespace zoominator_outro {
 
 /* Registers the source type. Call once from obs_module_load. */

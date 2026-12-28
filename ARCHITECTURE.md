@@ -42,11 +42,11 @@ over several files so each can be read on its own.
 | `dim-mask-filter.cpp/.hpp`, `data/dim_mask.effect` | Filter for the focus dim image: keeps the dim only where the captured screen is |
 | `zoominator-guide.cpp`, `guide-source.cpp` | Reels safe-zone guide (a scene source shown only while nothing is recorded or streamed) |
 | `split-transition.cpp/.hpp`, `data/split_transition.effect` | Split screen effect, registered twice: as a scene transition and as an overlay source (hotkey / Play button) |
-| `glass.cpp`, `data/glass_blur.effect` | The blurred backdrop behind the glass of the split, outro and frame. |
+| `glass.cpp`, `data/glass_blur.effect` | The blurred backdrop behind the glass of the split and frame. |
 | `title-source.cpp/.hpp`, `data/title.effect` | Feature titles: a source showing one card at a time from a list (hotkeys / buttons); shares `paint-helpers.hpp` with the split effect |
 | `zoominator-subtitles.cpp/.hpp` | Subtitles after a recording: runs `tools/stt` (Rust, built by `cmake/stt.cmake` from a pinned tinyasr engine and Persian model), edit window, `.srt` |
 | `zoominator-quick-titles.cpp` | Small window, opened by a hotkey, for writing the feature titles |
-| `outro-source.cpp/.hpp`, `data/outro.effect` | Outro: closing shot started by a hotkey; reorders the scene behind the split overlay, enlarges the webcam and paints the message. `zoominator_outro::active` pauses the layer ordering and the webcam layout |
+| `outro-source.cpp/.hpp`, `data/outro.effect` | Outro: closing shot started by a hotkey; reorders the scene behind the split overlay and draws a direct-message chat, with the webcam rendered into circles (the scene item is not moved). `zoominator_outro::active` pauses the layer ordering and the webcam layout |
 | `zoominator-input.cpp` | Global keyboard/mouse hooks (per platform) and install/uninstall |
 | `zoominator-triggers.cpp` | What a trigger does: start/stop zoom, automatic mode, pause, follow toggle |
 | `zoominator-hotkeys.cpp` | Key sequences -> virtual keys; builds trigger state from settings |
