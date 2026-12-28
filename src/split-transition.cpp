@@ -41,6 +41,8 @@ constexpr Key kKeys[] = {
 	{2.33f, 0.190f}, {2.46f, 0.224f}, {2.53f, 0.288f}, {2.60f, 0.416f}, {2.66f, 0.649f}, {2.73f, 1.000f},
 };
 constexpr float kLength = 2.73f;
+/* When a change behind the closed halves is made, and when they start to part. */
+constexpr float kCoveredAt = 1.05f, kPartAt = 1.73f;
 /* Seconds of movement smeared into one picture. */
 constexpr float kShutter = 0.04f;
 
@@ -675,9 +677,32 @@ bool overlayPlayClicked(obs_properties_t *, obs_property_t *, void *data)
 	return false;
 }
 
+/* Lets the outro change the scene behind the halves: starts the animation, unless the halves already cover the
+ * picture or are on their way there. "delay_ms" is how long until they cover it and "open_ms" how long from then
+ * until they part again. Nothing is accepted while they are opening. */
+void overlayCoverProc(void *data, calldata_t *cd)
+{
+	auto *d = static_cast<Data *>(data);
+	const double length = std::max(1, d->durationMs.load()) / 1000.0;
+	/* Seconds on the animation's own 2.73 s clock. */
+	const double at = std::max(0.0f, d->progress.load()) * kLength;
+	const bool idle = d->progress.load() < 0.0f;
+	const bool accepted = idle || at < kPartAt;
+	if (idle)
+		d->playRequested = true;
+	const double ms = length * 1000.0 / kLength;
+	calldata_set_bool(cd, "accepted", accepted);
+	calldata_set_int(cd, "delay_ms", (long long)(std::max(0.0, kCoveredAt - at) * ms));
+	calldata_set_int(cd, "open_ms", (long long)((kPartAt - std::max((double)kCoveredAt, at)) * ms));
+}
+
 void *overlayCreate(obs_data_t *settings, obs_source_t *source)
 {
 	auto *d = static_cast<Data *>(create(settings, source));
+	if (d)
+		proc_handler_add(obs_source_get_proc_handler(source),
+				 "void cover(out bool accepted, out int delay_ms, out int open_ms)", overlayCoverProc,
+				 d);
 	if (d)
 		d->hotkey = obs_hotkey_register_source(source, "zoominator_split_overlay.play",
 						       obs_module_text("Split.Play"), overlayHotkey, d);
