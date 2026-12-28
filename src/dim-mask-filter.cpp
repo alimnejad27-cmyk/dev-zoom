@@ -4,6 +4,7 @@
 #include <graphics/graphics.h>
 #include <graphics/vec2.h>
 #include <util/bmem.h>
+#include <util/platform.h>
 
 #include <mutex>
 
@@ -18,7 +19,7 @@ struct MaskData {
 	gs_effect_t *effect = nullptr;
 	gs_eparam_t *pItemOrigin = nullptr, *pItemExtent = nullptr, *pSheetOrigin = nullptr, *pSheetSize = nullptr,
 		    *pPivot = nullptr, *pAngles = nullptr, *pDist = nullptr, *pScale = nullptr, *pTilted = nullptr,
-		    *pRadius = nullptr;
+		    *pRadius = nullptr, *pShift = nullptr;
 };
 
 namespace {
@@ -27,6 +28,9 @@ bool g_sheetValid = false;
 float g_sheet[4] = {0, 0, 0, 0};
 float g_item[3] = {0, 0, 1};
 float g_radius = 0.0f;
+float g_aim[2] = {0, 0};
+uint64_t g_aimNs = 0;                             /* 0 = no aim */
+constexpr uint64_t kAimLifetimeNs = 100000000ULL; /* stops an old aim from holding the spotlight */
 } // namespace
 
 void setSheet(float left, float top, float right, float bottom)
@@ -59,6 +63,20 @@ void setItem(float centerX, float centerY, float scale)
 	g_item[2] = scale;
 }
 
+void setAim(float centerX, float centerY)
+{
+	std::lock_guard<std::mutex> lock(g_mutex);
+	g_aim[0] = centerX;
+	g_aim[1] = centerY;
+	g_aimNs = os_gettime_ns();
+}
+
+void clearAim()
+{
+	std::lock_guard<std::mutex> lock(g_mutex);
+	g_aimNs = 0;
+}
+
 static const char *getName(void *)
 {
 	return kFilterName;
@@ -88,8 +106,9 @@ static void loadEffect(MaskData *d)
 		d->pScale = gs_effect_get_param_by_name(d->effect, "scl");
 		d->pTilted = gs_effect_get_param_by_name(d->effect, "tilted");
 		d->pRadius = gs_effect_get_param_by_name(d->effect, "radius_px");
+		d->pShift = gs_effect_get_param_by_name(d->effect, "shift");
 		if (!d->pItemOrigin || !d->pItemExtent || !d->pSheetOrigin || !d->pSheetSize || !d->pPivot ||
-		    !d->pAngles || !d->pDist || !d->pScale || !d->pTilted || !d->pRadius) {
+		    !d->pAngles || !d->pDist || !d->pScale || !d->pTilted || !d->pRadius || !d->pShift) {
 			blog(LOG_WARNING, "[Zoominator] dim mask: %s is missing expected parameters", kEffectFile);
 			gs_effect_destroy(d->effect);
 			d->effect = nullptr;
@@ -134,6 +153,7 @@ static void videoRender(void *data, gs_effect_t *)
 
 	bool valid;
 	float sh[4], item[3], radius;
+	float shiftX = 0.0f, shiftY = 0.0f;
 	{
 		std::lock_guard<std::mutex> lock(g_mutex);
 		valid = g_sheetValid;
@@ -142,6 +162,10 @@ static void videoRender(void *data, gs_effect_t *)
 			sh[i] = g_sheet[i];
 		for (int i = 0; i < 3; ++i)
 			item[i] = g_item[i];
+		if (g_aimNs != 0 && os_gettime_ns() - g_aimNs < kAimLifetimeNs) {
+			shiftX = g_aim[0] - item[0];
+			shiftY = g_aim[1] - item[1];
+		}
 	}
 	if (!valid || w == 0 || h == 0) {
 		/* No screen known: leave the dim as it is. */
@@ -179,6 +203,9 @@ static void videoRender(void *data, gs_effect_t *)
 	gs_effect_set_float(d->pScale, tilted ? pose.scl : 1.0f);
 	gs_effect_set_float(d->pTilted, tilted ? 1.0f : 0.0f);
 	gs_effect_set_float(d->pRadius, radius);
+	v.x = shiftX;
+	v.y = shiftY;
+	gs_effect_set_vec2(d->pShift, &v);
 
 	obs_source_process_filter_end(d->context, d->effect, w, h);
 }

@@ -390,6 +390,14 @@ void ZoominatorController::publishOverlayPlacement(const ViewTransform &tf, cons
 	pendingFocusY = canvasY(cursor.y);
 	pendingFocusOpacity = (int)std::lround(ttA * 255.0);
 	pendingFocusFresh = true;
+	/* The dim image itself moves on the next timer tick; the spotlight follows in this frame. */
+	if (pendingFocusVisible) {
+		double aimX = pendingFocusX, aimY = pendingFocusY;
+		applyTiltToIdlePoint(aimX, aimY);
+		zoominator_dimmask::setAim((float)aimX, (float)aimY);
+	} else {
+		zoominator_dimmask::clearAim();
+	}
 	pendingCursorVisible = cursorRing.enabled && cursor.mapped && cursor.inside;
 	pendingCursorZ = tf.z;
 	pendingCursorX = canvasX(cursor.x);
