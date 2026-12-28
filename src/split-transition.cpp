@@ -96,6 +96,58 @@ float offsetAt(float seconds)
 	return kKeys[n - 1].off;
 }
 
+/* The user's timing over the animation's own clock. The travelling parts get longer with softness and the two
+ * half-open pauses get longer by the chosen time; the closed part stays. Everything else (sounds, jolt, hold) is
+ * timed on the animation's clock, so it follows. With both at zero the motion is the reference one. */
+struct Timing {
+	double scale = 1.0;    /* real seconds per second of the animation */
+	double softness = 0.0; /* 0..1: travelling takes up to three times as long */
+	double pause = 0.0;    /* seconds added to each half-open pause */
+
+	struct Span {
+		double end; /* on the animation's clock */
+		bool travel, halfOpen;
+	};
+	static constexpr Span kSpans[] = {{0.33, true, false},   {0.66, false, true}, {0.95, true, false},
+					  {1.73, false, false},  {2.13, true, false}, {2.46, false, true},
+					  {kLength, true, false}};
+
+	double length(double from, const Span &span) const
+	{
+		return (span.end - from) * scale * (span.travel ? 1.0 + 2.0 * softness : 1.0) +
+		       (span.halfOpen ? pause : 0.0);
+	}
+
+	/* Real seconds from the start until the animation's clock shows "at". */
+	double real(double at) const
+	{
+		double from = 0.0, sum = 0.0;
+		for (const Span &span : kSpans) {
+			if (at <= span.end)
+				return sum + length(from, span) * (at - from) / (span.end - from);
+			sum += length(from, span);
+			from = span.end;
+		}
+		return sum;
+	}
+
+	/* The other way round. */
+	double clock(double seconds) const
+	{
+		double from = 0.0;
+		for (const Span &span : kSpans) {
+			const double whole = length(from, span);
+			if (seconds <= whole)
+				return from + (span.end - from) * std::max(0.0, seconds) / whole;
+			seconds -= whole;
+			from = span.end;
+		}
+		return kLength;
+	}
+
+	double total() const { return real(kLength); }
+};
+
 struct Style {
 	QString rightText;
 	QString leftText;
@@ -122,6 +174,8 @@ struct Data {
 	gs_eparam_t *pLineCenter = nullptr, *pLineLean = nullptr, *pGlowColor = nullptr, *pGlow = nullptr;
 	gs_eparam_t *pShade = nullptr, *pPunch = nullptr;
 
+	std::atomic<int> softness{0}; /* % */
+	std::atomic<int> pauseMs{0};
 	std::atomic<bool> glowOn{true}, impactOn{true}, shadowOn{true};
 	std::atomic<uint32_t> glowColor{0xFF29A6EB};
 
@@ -146,6 +200,15 @@ struct Data {
 	obs_hotkey_id hotkey = OBS_INVALID_HOTKEY_ID;
 	obs_hotkey_id holdHotkey = OBS_INVALID_HOTKEY_ID;
 };
+
+Timing timingOf(const Data *d)
+{
+	Timing timing;
+	timing.scale = std::max(1, d->durationMs.load()) / 1000.0 / kLength;
+	timing.softness = std::clamp(d->softness.load(), 0, 100) / 100.0;
+	timing.pause = std::max(0, d->pauseMs.load()) / 1000.0;
+	return timing;
+}
 
 /* The word as an outline, baseline at y = 0. */
 QPainterPath wordPath(const QString &family, const QString &text, double pixelSize)
@@ -371,8 +434,10 @@ void update(void *data, obs_data_t *settings)
 	}
 
 	d->durationMs = (int)obs_data_get_int(settings, "duration_ms");
+	d->softness = (int)obs_data_get_int(settings, "softness");
+	d->pauseMs = (int)obs_data_get_int(settings, "pause_ms");
 	if (obs_source_get_type(d->context) == OBS_SOURCE_TYPE_TRANSITION)
-		obs_transition_enable_fixed(d->context, true, (uint32_t)d->durationMs.load());
+		obs_transition_enable_fixed(d->context, true, (uint32_t)std::lround(timingOf(d).total() * 1000.0));
 
 	loadSounds(d, settings);
 
@@ -477,7 +542,9 @@ void renderHalves(Data *d, gs_texture_t *a, gs_texture_t *b, float t, uint32_t c
 	if (!d->texLeft || !d->texRight)
 		return;
 
-	const float seconds = t * kLength;
+	const Timing timing = timingOf(d);
+	const double real = t * timing.total();
+	const float seconds = (float)timing.clock(real);
 	/* Each plays once, even when the transition is drawn twice a frame (preview and program). */
 	int expected = 1;
 	if (seconds >= kHitAt && d->stage.compare_exchange_strong(expected, 2))
@@ -490,8 +557,10 @@ void renderHalves(Data *d, gs_texture_t *a, gs_texture_t *b, float t, uint32_t c
 	const float travel = 0.5f + (float)((kSlant * cy / 2.0 + std::fabs(lineShift)) / cx);
 	/* Motion blur: the distance covered around this moment. The shader fades the ends of the streak, so it looks
 	 * about half as long as this. */
-	const float blur =
-		std::fabs(offsetAt(seconds + kShutter / 2.0f) - offsetAt(seconds - kShutter / 2.0f)) * travel;
+	const double shutter = kShutter * timing.scale / 2.0;
+	const float blur = std::fabs(offsetAt((float)timing.clock(real + shutter)) -
+				     offsetAt((float)timing.clock(real - shutter))) *
+			   travel;
 
 	const bool previous = gs_framebuffer_srgb_enabled();
 	gs_enable_framebuffer_srgb(true);
@@ -516,7 +585,7 @@ void renderHalves(Data *d, gs_texture_t *a, gs_texture_t *b, float t, uint32_t c
 	gs_effect_set_float(d->pShade, d->shadowOn ? 0.7f * onScreen : 0.0f);
 	gs_effect_set_float(d->pPunch, 0.015f * hit);
 	/* The scene changes while the screen is completely covered. */
-	gs_effect_set_float(d->pShowB, t >= 0.5f ? 1.0f : 0.0f);
+	gs_effect_set_float(d->pShowB, seconds >= kLength / 2.0f ? 1.0f : 0.0f);
 	gs_effect_set_float(d->pShift, off * travel);
 	gs_effect_set_float(d->pBlur, blur);
 	const char *technique = blur > 0.0f ? "Draw" : "DrawStill";
@@ -585,6 +654,8 @@ void defaults(obs_data_t *settings)
 	obs_data_set_default_string(settings, "font_file", "");
 	obs_data_set_default_int(settings, "text_scale", 100);
 	obs_data_set_default_int(settings, "duration_ms", 2730);
+	obs_data_set_default_int(settings, "softness", 0);
+	obs_data_set_default_int(settings, "pause_ms", 0);
 	obs_data_set_default_bool(settings, "glow_on", true);
 	obs_data_set_default_int(settings, "glow_color", 0xFF29A6EB);
 	obs_data_set_default_bool(settings, "impact_on", true);
@@ -611,6 +682,8 @@ obs_properties_t *properties(void *)
 				"Fonts (*.ttf *.otf)", nullptr);
 	obs_properties_add_int_slider(props, "text_scale", obs_module_text("Split.TextScale"), 50, 140, 1);
 	obs_properties_add_int_slider(props, "duration_ms", obs_module_text("Split.Duration"), 1000, 6000, 10);
+	obs_properties_add_int_slider(props, "softness", obs_module_text("Split.Softness"), 0, 100, 1);
+	obs_properties_add_int_slider(props, "pause_ms", obs_module_text("Split.Pause"), 0, 2000, 10);
 	obs_properties_add_bool(props, "glow_on", obs_module_text("Split.GlowOn"));
 	obs_properties_add_color(props, "glow_color", obs_module_text("Split.GlowColor"));
 	obs_properties_add_bool(props, "impact_on", obs_module_text("Split.ImpactOn"));
@@ -664,17 +737,18 @@ bool overlayPlayClicked(obs_properties_t *, obs_property_t *, void *data)
 void overlayCoverProc(void *data, calldata_t *cd)
 {
 	auto *d = static_cast<Data *>(data);
-	const double length = std::max(1, d->durationMs.load()) / 1000.0;
-	/* Seconds on the animation's own 2.73 s clock. */
-	const double at = std::max(0.0f, d->progress.load()) * kLength;
-	const bool idle = d->progress.load() < 0.0f;
+	const Timing timing = timingOf(d);
+	const float progress = d->progress.load();
+	const bool idle = progress < 0.0f;
+	/* Where the animation's clock is. */
+	const double at = idle ? 0.0 : timing.clock(progress * timing.total());
 	const bool accepted = idle || at < kPartAt;
 	if (idle)
 		d->playRequested = true;
-	const double ms = length * 1000.0 / kLength;
+	const double covered = std::max((double)kCoveredAt, at);
 	calldata_set_bool(cd, "accepted", accepted);
-	calldata_set_int(cd, "delay_ms", (long long)(std::max(0.0, kCoveredAt - at) * ms));
-	calldata_set_int(cd, "open_ms", (long long)((kPartAt - std::max((double)kCoveredAt, at)) * ms));
+	calldata_set_int(cd, "delay_ms", (long long)((timing.real(covered) - timing.real(at)) * 1000.0));
+	calldata_set_int(cd, "open_ms", (long long)((timing.real(kPartAt) - timing.real(covered)) * 1000.0));
 }
 
 void *overlayCreate(obs_data_t *settings, obs_source_t *source)
@@ -721,8 +795,9 @@ void overlayTick(void *data, float seconds)
 		return;
 	if (hold)
 		d->holding = false;
-	const double length = std::max(1, d->durationMs.load()) / 1000.0;
-	const double stop = length * kHoldAt / kLength;
+	const Timing timing = timingOf(d);
+	const double length = timing.total();
+	const double stop = timing.real(kHoldAt);
 	d->elapsed += seconds;
 	if (d->holding)
 		d->elapsed = std::min(d->elapsed, stop);
