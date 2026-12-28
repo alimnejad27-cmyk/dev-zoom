@@ -6,6 +6,8 @@ project(${_name} VERSION ${_version})
 
 option(ENABLE_FRONTEND_API "Use obs-frontend-api for UI functionality" ON)
 option(ENABLE_QT "Use Qt functionality" ON)
+# Off while the plugin is being developed: the program and its models are most of the download.
+option(BUNDLE_SUBTITLES "Build the speech-to-text program and put it in the plugin folder" OFF)
 
 include(compilerconfig)
 include(defaults)
@@ -117,6 +119,6 @@ target_sources(
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
 
-if(WIN32)
+if(WIN32 AND BUNDLE_SUBTITLES)
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/stt.cmake")
 endif()
