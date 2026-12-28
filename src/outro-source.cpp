@@ -9,8 +9,6 @@
 #include <QImage>
 #include <QPainter>
 #include <QPainterPath>
-#include <QConicalGradient>
-#include <QLinearGradient>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
@@ -37,10 +35,12 @@ double eased(double p)
 	return p < 0.5 ? 4.0 * p * p * p : 1.0 - std::pow(2.0 - 2.0 * p, 3.0) / 2.0;
 }
 
+/* Flat colors, as in Instagram Direct: the viewer's own messages and buttons, and the incoming ones. */
+const QColor directBlue(0x37, 0x97, 0xf0), incoming(38, 38, 38);
+
 /* The painted parts of the chat. */
 enum Piece {
 	HeaderPart, /* back arrow, name, status and call icons */
-	Ring,       /* round the large webcam */
 	NamePart,
 	FirstBubble,
 	SecondBubble,
@@ -157,7 +157,7 @@ void drawLine(QPainter &p, const QRectF &box, const QFont &font, const QColor &i
 }
 
 /* A message bubble as wide as its text, at most maxWidth of text. */
-QImage paintBubble(const QString &text, const QFont &font, const QBrush *gradient, double scale, double &w, double &h)
+QImage paintBubble(const QString &text, const QFont &font, const QColor &fill, double scale, double &w, double &h)
 {
 	const int flags = Qt::TextWordWrap | Qt::AlignCenter;
 	const QFontMetricsF metrics(font);
@@ -167,10 +167,7 @@ QImage paintBubble(const QString &text, const QFont &font, const QBrush *gradien
 
 	QImage image = blankImage(w, h, scale);
 	RefPainter p(image, scale);
-	if (gradient)
-		p.setBrush(*gradient);
-	else
-		p.setBrush(QColor(38, 38, 38));
+	p.setBrush(fill);
 	p.drawRoundedRect(QRectF(0, 0, w, h), 54, 54);
 	p.setFont(font);
 	p.setPen(Qt::white);
@@ -325,21 +322,6 @@ void buildTextures(Data *d, int cw, int ch)
 	const double diameter = kRefW * look.camSize / 100.0;
 	const double camY = kRefH * look.camY / 100.0;
 	{
-		const double side = diameter + 48.0;
-		QImage image = blankImage(side, side, scale);
-		RefPainter p(image, scale);
-		QConicalGradient colors(side / 2.0, side / 2.0, 90);
-		const QColor stops[] = {QColor(0xfe, 0xda, 0x75), QColor(0x4f, 0x5b, 0xd5), QColor(0x96, 0x2f, 0xbf),
-					QColor(0xd6, 0x29, 0x76), QColor(0xfa, 0x7e, 0x1e), QColor(0xfe, 0xda, 0x75)};
-		for (int i = 0; i < 6; ++i)
-			colors.setColorAt(i / 5.0, stops[i]);
-		p.setBrush(Qt::NoBrush);
-		p.setPen(QPen(QBrush(colors), 12));
-		p.drawEllipse(QRectF(6, 6, side - 12, side - 12));
-		p.end();
-		put(Ring, image, (kRefW - side) / 2.0, camY - side / 2.0);
-	}
-	{
 		QImage image = blankImage(64, 64, scale);
 		RefPainter p(image, scale);
 		p.setBrush(QColor(52, 58, 72));
@@ -364,12 +346,12 @@ void buildTextures(Data *d, int cw, int ch)
 	double y = nameTop + 120.0;
 	double w = 0.0, h = 0.0;
 	if (!look.headline.isEmpty()) {
-		const QImage image = paintBubble(look.headline, message, nullptr, scale, w, h);
+		const QImage image = paintBubble(look.headline, message, incoming, scale, w, h);
 		put(FirstBubble, image, incomingRight - w, y);
 		y += h + 32.0;
 	}
 	if (!look.line.isEmpty()) {
-		const QImage image = paintBubble(look.line, message, nullptr, scale, w, h);
+		const QImage image = paintBubble(look.line, message, incoming, scale, w, h);
 		put(SecondBubble, image, incomingRight - w, y);
 		y += h + 32.0;
 	}
@@ -391,14 +373,7 @@ void buildTextures(Data *d, int cw, int ch)
 	y += 40.0;
 	if (!look.reply.isEmpty()) {
 		const QFont own = chatFont(black, 46, QFont::Black);
-		const QRectF need = QFontMetricsF(own).boundingRect(QRectF(0, 0, 780, 4000),
-								    Qt::TextWordWrap | Qt::AlignCenter, look.reply);
-		QLinearGradient colors(0, 0, std::ceil(need.width()) + 96.0, 0);
-		colors.setColorAt(0.0, QColor(0x3b, 0x7b, 0xff));
-		colors.setColorAt(0.6, QColor(0x8a, 0x3f, 0xfc));
-		colors.setColorAt(1.0, QColor(0xc8, 0x37, 0xab));
-		const QBrush brush(colors);
-		const QImage image = paintBubble(look.reply, own, &brush, scale, w, h);
+		const QImage image = paintBubble(look.reply, own, directBlue, scale, w, h);
 		put(ReplyBubble, image, 50, y);
 		y += h + 90.0;
 	} else {
@@ -413,7 +388,7 @@ void buildTextures(Data *d, int cw, int ch)
 		p.setBrush(Qt::NoBrush);
 		p.drawRoundedRect(QRectF(2, 2, 996, 128), 64, 64);
 		p.setPen(Qt::NoPen);
-		p.setBrush(QColor(0x3b, 0x7b, 0xff));
+		p.setBrush(directBlue);
 		p.drawEllipse(QRectF(1000 - 112, 17, 98, 98));
 		drawIcon(p, 1000 - 89, 40, 52, cameraIcon());
 		p.end();
@@ -446,8 +421,7 @@ void buildTextures(Data *d, int cw, int ch)
 	{
 		QImage image = blankImage(150, 80, scale);
 		RefPainter p(image, scale);
-		drawLine(p, QRectF(0, 0, 150, 80), chatFont(black, 40, QFont::Black), QColor(0x4f, 0x9b, 0xff), send,
-			 Qt::AlignLeft);
+		drawLine(p, QRectF(0, 0, 150, 80), chatFont(black, 40, QFont::Black), directBlue, send, Qt::AlignLeft);
 		p.end();
 		put(Send, image, 92, barTop + 26);
 	}
@@ -893,7 +867,6 @@ void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, dou
 	const float headX = cw / 2.0f + (1080.0f - 176.0f - 540.0f) * scale;
 	drawCircle(d, picture, flip, headX, top + 70.0f * scale, 92.0f * scale, 1.0f);
 
-	drawPart(d, parts[Ring], parts[Ring].x, parts[Ring].y, 1.0f);
 	drawCircle(d, picture, flip, (float)camX, (float)camY, big, 1.0f);
 	drawPart(d, parts[NamePart], parts[NamePart].x, parts[NamePart].y, 1.0f);
 
