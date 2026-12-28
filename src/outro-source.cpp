@@ -30,7 +30,12 @@ namespace {
 constexpr const char *kId = "zoominator_outro";
 constexpr const char *kSplitId = "zoominator_split_overlay";
 /* The chat slides up from the bottom like an app opening, and back down on leaving. */
-constexpr double kSlideInSec = 0.45, kSlideOutSec = 0.35;
+/* How far a slide is at p (0..1): starts gently, speeds up and settles gently. */
+double eased(double p)
+{
+	p = std::clamp(p, 0.0, 1.0);
+	return p < 0.5 ? 4.0 * p * p * p : 1.0 - std::pow(2.0 - 2.0 * p, 3.0) / 2.0;
+}
 
 /* The painted parts of the chat. */
 enum Piece {
@@ -57,8 +62,9 @@ constexpr double kRefW = 1080.0, kRefH = 1920.0;
 struct Look {
 	QString headline, line, button, reply, handle;
 	QColor background;
-	int camSize = 38; /* diameter of the large webcam, share of the column width, % */
-	int camY = 27;    /* middle of the large webcam, share of the column height, % */
+	int camSize = 38;  /* diameter of the large webcam, share of the column width, % */
+	int camY = 27;     /* middle of the large webcam, share of the column height, % */
+	int slideMs = 900; /* time to slide up, and the same to slide down */
 };
 
 /* A painted part: its texture and where it goes, in canvas pixels. */
@@ -585,7 +591,12 @@ void toggle(Data *d)
 	d->busy = true;
 	d->leavingSince = os_gettime_ns();
 	obs_weak_source_t *weak = obs_source_get_weak_source(d->context);
-	QTimer::singleShot((int)(kSlideOutSec * 1000.0), qApp, [d, weak]() {
+	int slideMs = 0;
+	{
+		std::lock_guard<std::mutex> lock(d->mutex);
+		slideMs = d->look.slideMs;
+	}
+	QTimer::singleShot(slideMs, qApp, [d, weak]() {
 		/* The source may have been removed while it was sliding out. */
 		if (obs_source_t *alive = obs_weak_source_get_source(weak)) {
 			/* hide() already ran if the scene changed in the meantime. */
@@ -650,6 +661,7 @@ void update(void *data, obs_data_t *settings)
 	look.background = colorFromObs(obs_data_get_int(settings, "background"));
 	look.camSize = (int)obs_data_get_int(settings, "cam_size");
 	look.camY = (int)obs_data_get_int(settings, "cam_y");
+	look.slideMs = (int)obs_data_get_int(settings, "slide_ms");
 	d->camName = text("cam");
 
 	std::lock_guard<std::mutex> lock(d->mutex);
@@ -825,7 +837,7 @@ void render(void *data, gs_effect_t *)
 	float share = 1.0f;
 	obs_sceneitem_crop crop = {};
 	uint32_t flip = 0;
-	double camX, camY, camSize;
+	double camX, camY, camSize, slideSec;
 	{
 		std::lock_guard<std::mutex> lock(d->mutex);
 		if (d->dirty || d->canvasW != cw || d->canvasH != ch)
@@ -835,18 +847,17 @@ void render(void *data, gs_effect_t *)
 		crop = d->camCrop;
 		flip = d->camFlip;
 		camPlace(d->look, cw, ch, camSize, camX, camY);
+		slideSec = std::max(1, d->look.slideMs) / 1000.0;
 	}
 
 	const uint64_t now = os_gettime_ns();
 	const double age = (double)(now - since) / 1.0e9;
 	/* The messages start as the slide settles. */
-	const double t = age - 0.35;
-	/* How far below its place the chat is: it eases into place and accelerates away. */
-	const double in = 1.0 - std::clamp(age / kSlideInSec, 0.0, 1.0);
+	const double t = age - (slideSec - 0.1);
 	const uint64_t leaving = d->leavingSince.load();
-	const double out =
-		leaving && now > leaving ? std::clamp((double)(now - leaving) / 1.0e9 / kSlideOutSec, 0.0, 1.0) : 0.0;
-	const float slide = (float)std::round((double)ch * std::max(in * in * in, out * out * out));
+	const double out = leaving && now > leaving ? eased((double)(now - leaving) / 1.0e9 / slideSec) : 0.0;
+	/* How far below its place the chat is. */
+	const float slide = (float)std::round((double)ch * std::max(1.0 - eased(age / slideSec), out));
 	const float scale = (float)std::min(cw / kRefW, ch / kRefH);
 	const float big = (float)camSize;
 
@@ -949,6 +960,7 @@ void defaults(obs_data_t *settings)
 	obs_data_set_default_int(settings, "background", 0xFF000000);
 	obs_data_set_default_int(settings, "cam_size", 38);
 	obs_data_set_default_int(settings, "cam_y", 27);
+	obs_data_set_default_int(settings, "slide_ms", 900);
 }
 
 obs_properties_t *properties(void *data)
@@ -976,6 +988,7 @@ obs_properties_t *properties(void *data)
 		cam);
 	obs_properties_add_int_slider(props, "cam_size", obs_module_text("Outro.CamSize"), 24, 56, 1);
 	obs_properties_add_int_slider(props, "cam_y", obs_module_text("Outro.CamY"), 22, 34, 1);
+	obs_properties_add_int_slider(props, "slide_ms", obs_module_text("Outro.SlideTime"), 300, 2500, 50);
 	obs_properties_add_color(props, "background", obs_module_text("Outro.Background"));
 	obs_properties_add_text(props, "hint", obs_module_text("Outro.Hint"), OBS_TEXT_INFO);
 	return props;
