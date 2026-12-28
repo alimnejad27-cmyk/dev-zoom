@@ -1,17 +1,9 @@
-// Zoominator outro: the webcam picture cut to a circle, and the two flat halves that cover the change.
-// The output is premultiplied.
+// Zoominator outro: the webcam picture cut to a circle. The output is premultiplied.
 
 uniform float4x4 ViewProj;
 uniform texture2d image;    // the webcam, premultiplied
 uniform float opacity;
 uniform float diameter;     // of the circle, pixels (for a smooth edge)
-
-// The halves. Their edge is at line_center +- line_lean (top/bottom), shares of the canvas width.
-uniform float2 canvas;      // pixels
-uniform float line_center;
-uniform float line_lean;
-uniform float shift;        // how far each half has moved out, share of the width
-uniform float time;         // seconds, moves the light along the edges
 
 sampler_state tex_sampler {
 	Filter   = Linear;
@@ -37,59 +29,6 @@ float4 PSCircle(VertData vert_in) : TARGET
 	float4 c = image.Sample(tex_sampler, vert_in.uv);
 	float a = saturate((0.5 - length(vert_in.uv - float2(0.5, 0.5))) * diameter + 0.5) * opacity;
 	return c * a;
-}
-
-float3 ToLinear(float3 c)
-{
-	return pow(max(c, float3(0.0, 0.0, 0.0)), float3(2.2, 2.2, 2.2));
-}
-
-// Light flowing along an edge: amber, white, blue, white (as on the split overlay).
-float3 Flow(float k)
-{
-	float3 amber = float3(0.92, 0.65, 0.16);
-	float3 white = float3(1.0, 1.0, 1.0);
-	float3 blue = float3(0.27, 0.43, 1.0);
-	float s = frac(k) * 4.0;
-	if (s < 1.0)
-		return lerp(amber, white, s);
-	if (s < 2.0)
-		return lerp(white, blue, s - 1.0);
-	if (s < 3.0)
-		return lerp(blue, white, s - 2.0);
-	return lerp(white, amber, s - 3.0);
-}
-
-// One edge: a fine line with a halo, over "col" (premultiplied, linear).
-float4 Edge(float2 p, float4 col, float edge_x, float phase)
-{
-	// In shares of the shorter side, so the line is as thick on a wide canvas as on a tall one.
-	float d = abs(p.x - edge_x) * canvas.x / min(canvas.x, canvas.y);
-	float core = saturate((0.0024 - d) / 0.0014);
-	float a = saturate(core + exp(-d / 0.010) * 0.45);
-	float3 c = ToLinear(Flow(p.y + time * 0.55 + phase));
-	return float4(col.rgb * (1.0 - a) + c * a, col.a * (1.0 - a) + a);
-}
-
-float4 PSHalves(VertData vert_in) : TARGET
-{
-	float2 p = vert_in.uv;
-	float line_x = line_center + line_lean * (1.0 - 2.0 * p.y);
-	float left = saturate((line_x - shift - p.x) * canvas.x + 0.5);
-	float right = saturate((p.x - line_x - shift) * canvas.x + 0.5);
-	float cover = saturate(left + right);
-	float4 col = float4(ToLinear(float3(0.047, 0.047, 0.059)) * cover, cover);
-	col = Edge(p, col, line_x - shift, 0.0);
-	return Edge(p, col, line_x + shift, 0.5);
-}
-
-technique Halves
-{
-	pass
-	{
-		vertex_shader = VSDefault(vert_in);
-		pixel_shader  = PSHalves(vert_in);
-	}
 }
 
 technique Draw

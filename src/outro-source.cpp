@@ -37,9 +37,6 @@ double eased(double p)
 	return p < 0.5 ? 4.0 * p * p * p : 1.0 - std::pow(2.0 - 2.0 * p, 3.0) / 2.0;
 }
 
-/* How long the two halves stay together, seconds, and how far their slanted edge leans (share of the height). */
-constexpr double kHoldSec = 0.6, kLean = 0.09;
-
 /* The painted parts of the chat. */
 enum Piece {
 	HeaderPart, /* back arrow, name, status and call icons */
@@ -55,9 +52,7 @@ enum Piece {
 	Typed, /* the reply while it is typed into the input bar */
 	InputIcons,
 	Send,
-	Blank,     /* where the webcam goes, for when there is none */
-	RightWord, /* the two words of the page name, one on each half */
-	LeftWord,
+	Blank, /* where the webcam goes, for when there is none */
 	PieceCount
 };
 
@@ -69,8 +64,8 @@ struct Look {
 	QColor background;
 	int camSize = 38;   /* diameter of the large webcam, share of the column width, % */
 	int camY = 27;      /* middle of the large webcam, share of the column height, % */
-	int slideMs = 900;  /* time to come in, and the same to leave */
-	bool halves = true; /* in behind two halves that meet, instead of from the bottom */
+	int slideMs = 900;  /* time to slide in from the bottom, and the same to leave */
+	bool halves = true; /* change behind the split overlay instead of sliding in from the bottom */
 };
 
 /* A painted part: its texture and where it goes, in canvas pixels. */
@@ -99,17 +94,18 @@ struct Data {
 
 	std::atomic<uint64_t> shownSince{0};   /* 0 = not shown */
 	std::atomic<uint64_t> leavingSince{0}; /* 0 = not sliding out */
+	std::atomic<float> openSec{0.0f};      /* from shownSince until the split halves part */
 
 	/* Graphics thread only. */
 	Part parts[PieceCount];
 	gs_texture_t *backdrop = nullptr; /* one pixel of the background colour */
 	int replyLength = 1;
-	float lineCenter = 0.5f; /* where the halves meet, between the words (share of the width) */
 
 	/* UI thread only. */
 	QString camName; /* empty = the webcam chosen in Zoominator's settings */
 	bool busy = false;
 	bool shown = false;
+	unsigned turn = 0; /* a pending change is dropped when this has moved on */
 
 	obs_hotkey_id hotkey = OBS_INVALID_HOTKEY_ID;
 };
@@ -456,39 +452,6 @@ void buildTextures(Data *d, int cw, int ch)
 		put(Send, image, 92, barTop + 26);
 	}
 
-	{
-		/* The first word of the page name goes on the right half, the rest on the left one; each stays
-		 * whole and the slanted edge passes through the space between them. */
-		const QString first = look.handle.section(QLatin1Char(' '), 0, 0);
-		const QString rest = look.handle.section(QLatin1Char(' '), 1);
-		const double gap = rest.isEmpty() ? 0.0 : 90.0;
-		int pixels = 132;
-		const auto wide = [&](const QString &word) {
-			return word.isEmpty() ? 0.0
-					      : std::ceil(QFontMetricsF(chatFont(black, pixels, QFont::Black))
-								  .horizontalAdvance(word)) +
-							8.0;
-		};
-		while (pixels > 48 && wide(first) + gap + wide(rest) > 1000.0)
-			pixels -= 4;
-		const double right = wide(first), leftWide = wide(rest);
-		/* The pair is centred; where its space falls is where the halves meet. */
-		const double meet = (kRefW - (right + gap + leftWide)) / 2.0 + leftWide + gap / 2.0;
-		const auto word = [&](Piece piece, const QString &said, const QColor &ink, double width, double x) {
-			if (said.isEmpty())
-				return;
-			QImage image = blankImage(width, 220, scale);
-			RefPainter p(image, scale);
-			drawLine(p, QRectF(0, 0, width, 220), chatFont(black, pixels, QFont::Black), ink, said,
-				 Qt::AlignHCenter);
-			p.end();
-			put(piece, image, x, kRefH / 2.0 - 110.0);
-		};
-		word(RightWord, first, Qt::white, right, meet + gap / 2.0);
-		word(LeftWord, rest, QColor(0xff, 0xa6, 0x23), leftWide, meet - gap / 2.0 - leftWide);
-		d->lineCenter = rest.isEmpty() ? 0.5f : (float)((left + meet * scale) / cw);
-	}
-
 	const uint8_t pixel[4] = {(uint8_t)look.background.blue(), (uint8_t)look.background.green(),
 				  (uint8_t)look.background.red(), 255};
 	const uint8_t *bits = pixel;
@@ -542,6 +505,7 @@ void hide(Data *d)
 	d->shownSince = 0;
 	d->leavingSince = 0;
 	d->busy = false;
+	++d->turn;
 	if (!d->shown)
 		return;
 	d->shown = false;
@@ -618,34 +582,80 @@ void show(Data *d)
 	obs_source_release(sceneSource);
 }
 
+/* Runs "change" after "ms", unless the source is removed or the scene changes before that. */
+void later(Data *d, int ms, void (*change)(Data *))
+{
+	d->busy = true;
+	const unsigned turn = d->turn;
+	obs_weak_source_t *weak = obs_source_get_weak_source(d->context);
+	QTimer::singleShot(ms, qApp, [d, weak, turn, change]() {
+		if (obs_source_t *alive = obs_weak_source_get_source(weak)) {
+			if (d->turn == turn) {
+				d->busy = false;
+				change(d);
+			}
+			obs_source_release(alive);
+		}
+		obs_weak_source_release(weak);
+	});
+}
+
+/* Starts the split overlay of the scene, the one its own keys run, and says when the change can be made behind
+ * it. False while it is opening. Without one in the scene the change is made at once. */
+bool coverWithSplit(int &delayMs, int &openMs)
+{
+	delayMs = openMs = 0;
+	bool accepted = true;
+	obs_source_t *sceneSource = obs_frontend_get_current_scene();
+	if (!sceneSource)
+		return accepted;
+	if (obs_scene_t *scene = obs_scene_from_source(sceneSource)) {
+		const auto splits = splitItems(scene);
+		if (!splits.empty()) {
+			obs_sceneitem_set_order(splits.back(), OBS_ORDER_MOVE_TOP);
+			obs_source_t *split = obs_sceneitem_get_source(splits.back());
+			calldata_t cd = {};
+			if (proc_handler_call(obs_source_get_proc_handler(split), "cover", &cd)) {
+				accepted = calldata_bool(&cd, "accepted");
+				delayMs = (int)calldata_int(&cd, "delay_ms");
+				openMs = (int)calldata_int(&cd, "open_ms");
+			}
+			calldata_free(&cd);
+		}
+	}
+	obs_source_release(sceneSource);
+	return accepted;
+}
+
 /* Brings the outro in, or takes it out and then lets go of the webcam. */
 void toggle(Data *d)
 {
 	if (d->busy)
 		return;
-	if (!d->shown) {
-		show(d);
+	bool halves = true;
+	int slideMs = 0;
+	{
+		std::lock_guard<std::mutex> lock(d->mutex);
+		halves = d->look.halves;
+		slideMs = d->look.slideMs;
+	}
+
+	if (!halves) {
+		if (!d->shown) {
+			d->openSec = 0.0f;
+			show(d);
+			return;
+		}
+		d->leavingSince = os_gettime_ns();
+		later(d, slideMs, hide);
 		return;
 	}
 
-	d->busy = true;
-	d->leavingSince = os_gettime_ns();
-	obs_weak_source_t *weak = obs_source_get_weak_source(d->context);
-	int leaveMs = 0;
-	{
-		std::lock_guard<std::mutex> lock(d->mutex);
-		leaveMs = d->look.halves ? 2 * d->look.slideMs + (int)(kHoldSec * 1000.0) : d->look.slideMs;
-	}
-	QTimer::singleShot(leaveMs, qApp, [d, weak]() {
-		/* The source may have been removed while it was sliding out. */
-		if (obs_source_t *alive = obs_weak_source_get_source(weak)) {
-			/* hide() already ran if the scene changed in the meantime. */
-			if (d->leavingSince)
-				hide(d);
-			obs_source_release(alive);
-		}
-		obs_weak_source_release(weak);
-	});
+	int delayMs = 0, openMs = 0;
+	if (!coverWithSplit(delayMs, openMs))
+		return;
+	d->openSec = (float)openMs / 1000.0f;
+	later(d, delayMs, d->shown ? hide : show);
 }
 
 void toggleTask(void *param)
@@ -930,42 +940,6 @@ void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, dou
 	popPart(d, parts[ReplyBubble], t, 3.85, 0.0f);
 }
 
-/* How far the halves are from closed (1 = off screen) "at" seconds after they set off. */
-double halvesAway(double at, double slideSec)
-{
-	if (at < slideSec)
-		return 1.0 - eased(at / slideSec);
-	return eased((at - slideSec - kHoldSec) / slideSec);
-}
-
-/* The two flat halves with their lit edges, and their words. */
-void drawHalves(Data *d, int cw, int ch, double away, double time)
-{
-	if (away >= 1.0)
-		return;
-	const float lean = (float)(kLean * ch / cw);
-	/* Far enough for the slanted edge to leave the canvas, glow and all. */
-	const float reach = std::max(d->lineCenter, 1.0f - d->lineCenter) + lean + 0.05f;
-	const float shift = (float)away * reach;
-	const auto param = [d](const char *name) {
-		return gs_effect_get_param_by_name(d->circle, name);
-	};
-	vec2 size;
-	vec2_set(&size, (float)cw, (float)ch);
-	gs_effect_set_vec2(param("canvas"), &size);
-	gs_effect_set_float(param("line_center"), d->lineCenter);
-	gs_effect_set_float(param("line_lean"), lean);
-	gs_effect_set_float(param("shift"), shift);
-	gs_effect_set_float(param("time"), (float)time);
-	while (gs_effect_loop(d->circle, "Halves"))
-		gs_draw_sprite(nullptr, 0, (uint32_t)cw, (uint32_t)ch);
-
-	const Part &right = d->parts[RightWord];
-	const Part &left = d->parts[LeftWord];
-	drawPart(d, right, right.x + shift * (float)cw, right.y, 1.0f);
-	drawPart(d, left, left.x - shift * (float)cw, left.y, 1.0f);
-}
-
 void render(void *data, gs_effect_t *)
 {
 	auto *d = static_cast<Data *>(data);
@@ -998,11 +972,10 @@ void render(void *data, gs_effect_t *)
 	const double age = (double)(now - since) / 1.0e9;
 	const uint64_t leaving = d->leavingSince.load();
 	const double left = leaving && now > leaving ? (double)(now - leaving) / 1.0e9 : 0.0;
-	/* From the bottom the chat itself moves; with the halves it appears and disappears while they are closed. */
-	const float away = (float)std::max(1.0 - eased(age / slideSec), eased(left / slideSec));
-	const bool covered = halves && (age < slideSec || left >= slideSec);
+	/* From the bottom the chat itself moves; with the split overlay it is simply there behind the halves. */
+	const float away = halves ? 0.0f : (float)std::max(1.0 - eased(age / slideSec), eased(left / slideSec));
 	/* The messages start as the chat comes into view. */
-	const double t = age - (halves ? slideSec * 1.5 + kHoldSec : slideSec - 0.1);
+	const double t = age - (halves ? (double)d->openSec.load() : slideSec - 0.1);
 	const float big = (float)camSize;
 
 	gs_texture_t *picture = nullptr;
@@ -1014,16 +987,10 @@ void render(void *data, gs_effect_t *)
 	gs_enable_framebuffer_srgb(true);
 	gs_blend_state_push();
 	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-	if (!halves) {
-		gs_matrix_push();
-		gs_matrix_translate3f(0.0f, std::round((float)ch * away), 0.0f);
-		drawChat(d, picture, flip, cw, ch, camX, camY, camSize, t);
-		gs_matrix_pop();
-	} else {
-		if (!covered)
-			drawChat(d, picture, flip, cw, ch, camX, camY, camSize, t);
-		drawHalves(d, cw, ch, left > 0.0 ? halvesAway(left, slideSec) : halvesAway(age, slideSec), age);
-	}
+	gs_matrix_push();
+	gs_matrix_translate3f(0.0f, std::round((float)ch * away), 0.0f);
+	drawChat(d, picture, flip, cw, ch, camX, camY, camSize, t);
+	gs_matrix_pop();
 
 	gs_blend_state_pop();
 	gs_enable_framebuffer_srgb(previous);
