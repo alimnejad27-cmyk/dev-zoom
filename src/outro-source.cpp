@@ -29,8 +29,8 @@ namespace {
 
 constexpr const char *kId = "zoominator_outro";
 constexpr const char *kSplitId = "zoominator_split_overlay";
-/* The split halves cover the screen from 0.95 s to 1.73 s of their 2.73 s: the change happens in between. */
-constexpr double kSwitchShare = 1.05 / 2.73;
+/* The chat slides up from the bottom like an app opening, and back down on leaving. */
+constexpr double kSlideInSec = 0.45, kSlideOutSec = 0.35;
 
 /* The painted parts of the chat. */
 enum Piece {
@@ -85,7 +85,8 @@ struct Data {
 	obs_sceneitem_crop camCrop = {};
 	uint32_t camFlip = 0;
 
-	std::atomic<uint64_t> shownSince{0}; /* 0 = not shown */
+	std::atomic<uint64_t> shownSince{0};   /* 0 = not shown */
+	std::atomic<uint64_t> leavingSince{0}; /* 0 = not sliding out */
 
 	/* Graphics thread only. */
 	Part parts[PieceCount];
@@ -493,6 +494,8 @@ std::vector<obs_sceneitem_t *> splitItems(obs_scene_t *scene)
 void hide(Data *d)
 {
 	d->shownSince = 0;
+	d->leavingSince = 0;
+	d->busy = false;
 	if (!d->shown)
 		return;
 	d->shown = false;
@@ -560,47 +563,34 @@ void show(Data *d)
 		}
 		obs_source_release(previous);
 
-		/* The halves are still opening over the new picture. */
+		/* A split overlay the user is holding closed stays in front. */
 		for (obs_sceneitem_t *split : splits)
 			obs_sceneitem_set_order(split, OBS_ORDER_MOVE_TOP);
+		d->leavingSince = 0;
 		d->shownSince = os_gettime_ns();
 	}
 	obs_source_release(sceneSource);
 }
 
-/* Shows or hides behind the split halves; without a split overlay in the scene, at once. */
+/* Slides the outro in, or slides it out and then lets go of the webcam. */
 void toggle(Data *d)
 {
 	if (d->busy)
 		return;
-	int delayMs = 0;
-	if (obs_source_t *sceneSource = obs_frontend_get_current_scene()) {
-		if (obs_scene_t *scene = obs_scene_from_source(sceneSource)) {
-			const auto splits = splitItems(scene);
-			if (!splits.empty()) {
-				obs_source_t *split = obs_sceneitem_get_source(splits.back());
-				obs_sceneitem_set_order(splits.back(), OBS_ORDER_MOVE_TOP);
-				calldata_t cd = {};
-				proc_handler_call(obs_source_get_proc_handler(split), "play", &cd);
-				calldata_free(&cd);
-				obs_data_t *settings = obs_source_get_settings(split);
-				delayMs = (int)(obs_data_get_int(settings, "duration_ms") * kSwitchShare);
-				obs_data_release(settings);
-			}
-		}
-		obs_source_release(sceneSource);
+	if (!d->shown) {
+		show(d);
+		return;
 	}
 
 	d->busy = true;
+	d->leavingSince = os_gettime_ns();
 	obs_weak_source_t *weak = obs_source_get_weak_source(d->context);
-	QTimer::singleShot(delayMs, qApp, [d, weak]() {
-		/* The source may have been removed while the halves were closing. */
+	QTimer::singleShot((int)(kSlideOutSec * 1000.0), qApp, [d, weak]() {
+		/* The source may have been removed while it was sliding out. */
 		if (obs_source_t *alive = obs_weak_source_get_source(weak)) {
-			d->busy = false;
-			if (d->shown)
+			/* hide() already ran if the scene changed in the meantime. */
+			if (d->leavingSince)
 				hide(d);
-			else
-				show(d);
 			obs_source_release(alive);
 		}
 		obs_weak_source_release(weak);
@@ -847,8 +837,16 @@ void render(void *data, gs_effect_t *)
 		camPlace(d->look, cw, ch, camSize, camX, camY);
 	}
 
-	/* The split halves still cover the screen at first. */
-	const double t = (double)(os_gettime_ns() - since) / 1.0e9 - 0.4;
+	const uint64_t now = os_gettime_ns();
+	const double age = (double)(now - since) / 1.0e9;
+	/* The messages start as the slide settles. */
+	const double t = age - 0.35;
+	/* How far below its place the chat is: it eases into place and accelerates away. */
+	const double in = 1.0 - std::clamp(age / kSlideInSec, 0.0, 1.0);
+	const uint64_t leaving = d->leavingSince.load();
+	const double out =
+		leaving && now > leaving ? std::clamp((double)(now - leaving) / 1.0e9 / kSlideOutSec, 0.0, 1.0) : 0.0;
+	const float slide = (float)std::round((double)ch * std::max(in * in * in, out * out * out));
 	const float scale = (float)std::min(cw / kRefW, ch / kRefH);
 	const float big = (float)camSize;
 
@@ -861,6 +859,8 @@ void render(void *data, gs_effect_t *)
 	gs_enable_framebuffer_srgb(true);
 	gs_blend_state_push();
 	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
+	gs_matrix_push();
+	gs_matrix_translate3f(0.0f, slide, 0.0f);
 
 	gs_effect_set_texture_srgb(d->pImage, d->backdrop);
 	gs_effect_set_float(d->pOpacity, 1.0f);
@@ -868,15 +868,14 @@ void render(void *data, gs_effect_t *)
 		gs_draw_sprite(d->backdrop, 0, (uint32_t)cw, (uint32_t)ch);
 
 	const Part *parts = d->parts;
-	const float in = (float)std::clamp(t / 0.4 + 1.0, 0.0, 1.0);
 	const float top = parts[HeaderPart].y;
-	drawPart(d, parts[HeaderPart], parts[HeaderPart].x, top, in);
+	drawPart(d, parts[HeaderPart], parts[HeaderPart].x, top, 1.0f);
 	const float headX = cw / 2.0f + (1080.0f - 176.0f - 540.0f) * scale;
-	drawCircle(d, picture, flip, headX, top + 70.0f * scale, 92.0f * scale, in);
+	drawCircle(d, picture, flip, headX, top + 70.0f * scale, 92.0f * scale, 1.0f);
 
-	drawPart(d, parts[Ring], parts[Ring].x, parts[Ring].y, in);
-	drawCircle(d, picture, flip, (float)camX, (float)camY, big, in);
-	drawPart(d, parts[NamePart], parts[NamePart].x, parts[NamePart].y, in);
+	drawPart(d, parts[Ring], parts[Ring].x, parts[Ring].y, 1.0f);
+	drawCircle(d, picture, flip, (float)camX, (float)camY, big, 1.0f);
+	drawPart(d, parts[NamePart], parts[NamePart].x, parts[NamePart].y, 1.0f);
 
 	popPart(d, parts[FirstBubble], t, 0.6, 1.0f);
 	popPart(d, parts[SecondBubble], t, 1.8, 1.0f);
@@ -909,16 +908,17 @@ void render(void *data, gs_effect_t *)
 	const bool typing = parts[Typed].texture && t >= 2.5 && t < 3.85;
 	const double typed = std::clamp((t - 2.5) / 1.1, 0.0, 1.0);
 	const int letters = (int)std::lround(typed * d->replyLength);
-	drawPart(d, parts[InputBar], parts[InputBar].x, parts[InputBar].y, in);
+	drawPart(d, parts[InputBar], parts[InputBar].x, parts[InputBar].y, 1.0f);
 	if (typing && letters > 0) {
 		drawPart(d, parts[Typed], parts[Typed].x, parts[Typed].y, 1.0f, 1.0f, 0.5f, 0.5f,
 			 (float)letters / (float)d->replyLength);
 		drawPart(d, parts[Send], parts[Send].x, parts[Send].y, 1.0f);
 	} else {
-		drawPart(d, parts[Placeholder], parts[Placeholder].x, parts[Placeholder].y, in);
-		drawPart(d, parts[InputIcons], parts[InputIcons].x, parts[InputIcons].y, in);
+		drawPart(d, parts[Placeholder], parts[Placeholder].x, parts[Placeholder].y, 1.0f);
+		drawPart(d, parts[InputIcons], parts[InputIcons].x, parts[InputIcons].y, 1.0f);
 	}
 	popPart(d, parts[ReplyBubble], t, 3.85, 0.0f);
+	gs_matrix_pop();
 
 	gs_blend_state_pop();
 	gs_enable_framebuffer_srgb(previous);
