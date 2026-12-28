@@ -3,7 +3,7 @@
 #include <atomic>
 
 /* "Zoominator Outro": the closing shot of a Reel. Its hotkey (or button) brings a direct-message chat over
- * everything, as two halves from the sides or from the bottom: the webcam in a circle, two messages from the page and then the message the viewer is invited to
+ * everything, behind two slanted halves carrying the page name, or from the bottom: the webcam in a circle, two messages from the page and then the message the viewer is invited to
  * send. The same key takes it away. */
 namespace zoominator_outro {
 
