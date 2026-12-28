@@ -13,6 +13,14 @@ first for threads, files and where things go.
 - Windows only for him. He records videos of the output; analyzing his mp4 (ffmpeg + numpy, frame by frame) is the
   best way to diagnose visual bugs.
 
+## Design
+
+- Everything that is drawn is flat: solid colors, clean shapes, plain type. This covers overlays, transitions, the
+  outro, titles, dialog controls and buttons, and previews shown to him.
+- Nothing that looks AI-generated: no glassmorphism, frosted or blurred panels, neon or glow, gradients, drifting
+  colored lights or heavy rounded pill buttons.
+- When a design copies a known app (the outro is Instagram Direct), follow that app's own flat look.
+
 ## Workflow
 
 - Work on a branch from `origin/main`, never on `main`. One small change per PR; refactors must not change behavior.
