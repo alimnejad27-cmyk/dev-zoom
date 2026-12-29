@@ -60,6 +60,17 @@ enum Piece {
 	PieceCount
 };
 
+/* The sounds of the conversation: what plays, and when in seconds of the chat's own time. */
+enum Sound { SentSound, LikeSound, ArriveSound, SoundCount };
+constexpr const char *kSoundFiles[SoundCount] = {"sounds/chat_send.wav", "sounds/chat_like.wav", "sounds/chat_in.wav"};
+/* Output channels that carry them into the recording (titles, the split and the zoom use 54 to 61). */
+constexpr uint32_t kSoundChannel[SoundCount] = {51, 52, 53};
+struct Cue {
+	double at;
+	Sound sound;
+};
+constexpr Cue kCues[] = {{1.85, SentSound}, {2.35, LikeSound}, {3.1, ArriveSound}, {4.3, ArriveSound}};
+
 /* The chat is designed on a 1080x1920 column and scaled to fit the canvas. */
 constexpr double kRefW = 1080.0, kRefH = 1920.0;
 
@@ -96,6 +107,8 @@ struct Data {
 	obs_sceneitem_crop camCrop = {};
 	uint32_t camFlip = 0;
 
+	obs_source_t *sound[SoundCount] = {}; /* private media sources, null when silent; guarded by mutex */
+
 	std::atomic<uint64_t> shownSince{0};   /* 0 = not shown */
 	std::atomic<uint64_t> leavingSince{0}; /* 0 = not sliding out */
 	std::atomic<float> openSec{0.0f};      /* from shownSince until the split halves part */
@@ -104,6 +117,8 @@ struct Data {
 	Part parts[PieceCount];
 	gs_texture_t *backdrop = nullptr; /* one pixel of the background colour */
 	int replyLength = 1;
+	uint64_t heardSince = 0; /* the showing whose sounds are being played */
+	double heardUpTo = 0.0;  /* its chat time when they were last looked at */
 
 	/* UI thread only. */
 	QString camName; /* empty = the webcam chosen in Zoominator's settings */
@@ -614,6 +629,100 @@ void buildTextures(Data *d, int cw, int ch)
 	d->dirty = false;
 }
 
+/* ---- The sounds ---- */
+
+void releaseSounds(Data *d)
+{
+	for (int i = 0; i < SoundCount; ++i) {
+		obs_source_t *old = nullptr;
+		{
+			std::lock_guard<std::mutex> lock(d->mutex);
+			std::swap(old, d->sound[i]);
+		}
+		if (!old)
+			continue;
+		obs_source_t *onChannel = obs_get_output_source(kSoundChannel[i]);
+		if (onChannel == old)
+			obs_set_output_source(kSoundChannel[i], nullptr);
+		obs_source_release(onChannel);
+		obs_source_release(old);
+	}
+}
+
+void loadSounds(Data *d, obs_data_t *settings)
+{
+	const bool on = obs_data_get_bool(settings, "sound_on");
+	const float volume = (float)obs_data_get_int(settings, "sound_volume") / 100.0f;
+	if (!on) {
+		releaseSounds(d);
+		return;
+	}
+	for (int i = 0; i < SoundCount; ++i) {
+		{
+			/* Already loaded: only the volume can have changed. */
+			std::lock_guard<std::mutex> lock(d->mutex);
+			if (d->sound[i]) {
+				obs_source_set_volume(d->sound[i], volume);
+				continue;
+			}
+		}
+		char *path = obs_module_file(kSoundFiles[i]);
+		if (!path)
+			continue;
+		obs_data_t *s = obs_data_create();
+		obs_data_set_bool(s, "is_local_file", true);
+		obs_data_set_string(s, "local_file", path);
+		obs_data_set_bool(s, "looping", false);
+		obs_data_set_bool(s, "close_when_inactive", false);
+		obs_data_set_bool(s, "restart_on_activate", false);
+		obs_data_set_bool(s, "hw_decode", false);
+		obs_data_set_bool(s, "clear_on_media_end", false);
+		obs_source_t *source = obs_source_create_private("ffmpeg_source", "Zoominator Outro sound", s);
+		obs_data_release(s);
+		bfree(path);
+		if (!source)
+			continue;
+		obs_source_set_volume(source, volume);
+		std::lock_guard<std::mutex> lock(d->mutex);
+		d->sound[i] = source;
+	}
+}
+
+/* UI thread: puts this source's sounds on the output channels, silent until they are restarted. */
+void connectSounds(Data *d)
+{
+	for (int i = 0; i < SoundCount; ++i) {
+		obs_source_t *source = nullptr;
+		{
+			std::lock_guard<std::mutex> lock(d->mutex);
+			source = obs_source_get_ref(d->sound[i]);
+		}
+		obs_set_output_source(kSoundChannel[i], source);
+		obs_source_release(source);
+	}
+}
+
+/* Graphics thread: plays what the chat has reached at time t since it was last drawn. */
+void playCues(Data *d, uint64_t since, double t)
+{
+	if (d->heardSince != since) {
+		d->heardSince = since;
+		d->heardUpTo = 0.0;
+	}
+	for (const Cue &cue : kCues) {
+		if (d->heardUpTo >= cue.at || t < cue.at)
+			continue;
+		/* A message that is left empty makes no sound. */
+		const Piece piece = cue.sound != ArriveSound ? ReplyBubble : cue.at < 4.0 ? FirstBubble : SecondBubble;
+		if (!d->parts[piece].texture)
+			continue;
+		std::lock_guard<std::mutex> lock(d->mutex);
+		if (d->sound[cue.sound])
+			obs_source_media_restart(d->sound[cue.sound]);
+	}
+	d->heardUpTo = std::max(d->heardUpTo, t);
+}
+
 /* ---- The change of the scene (UI thread) ---- */
 
 obs_sceneitem_t *findItem(obs_scene_t *scene, obs_source_t *source)
@@ -728,6 +837,7 @@ void show(Data *d)
 		/* A split overlay the user is holding closed stays in front. */
 		for (obs_sceneitem_t *split : splits)
 			obs_sceneitem_set_order(split, OBS_ORDER_MOVE_TOP);
+		connectSounds(d);
 		d->leavingSince = 0;
 		d->shownSince = os_gettime_ns();
 	}
@@ -867,6 +977,7 @@ void update(void *data, obs_data_t *settings)
 	look.slideMs = (int)obs_data_get_int(settings, "slide_ms");
 	look.halves = strcmp(obs_data_get_string(settings, "entry"), "bottom") != 0;
 	d->camName = text("cam");
+	loadSounds(d, settings);
 
 	std::lock_guard<std::mutex> lock(d->mutex);
 	d->look = look;
@@ -925,6 +1036,7 @@ void destroy(void *data)
 		obs_hotkey_unregister(d->hotkey);
 	if (d->shown)
 		active = false;
+	releaseSounds(d);
 	obs_source_release(d->camSource);
 	obs_enter_graphics();
 	for (const Part &part : d->parts)
@@ -1161,6 +1273,9 @@ void render(void *data, gs_effect_t *)
 	const double t = age - (halves ? (double)d->openSec.load() + 0.65 : slideSec - 0.1);
 	const float big = (float)camSize;
 
+	if (!leaving)
+		playCues(d, since, t);
+
 	gs_texture_t *picture = nullptr;
 	if (cam && shootCam(d, cam, share, crop, (uint32_t)std::max(16.0f, std::round(big))))
 		picture = gs_texrender_get_texture(d->camShot);
@@ -1211,6 +1326,8 @@ void defaults(obs_data_t *settings)
 	obs_data_set_default_int(settings, "cam_y", 27);
 	obs_data_set_default_int(settings, "slide_ms", 900);
 	obs_data_set_default_string(settings, "entry", "halves");
+	obs_data_set_default_bool(settings, "sound_on", true);
+	obs_data_set_default_int(settings, "sound_volume", 50);
 }
 
 obs_properties_t *properties(void *data)
@@ -1246,6 +1363,8 @@ obs_properties_t *properties(void *data)
 	obs_property_list_add_string(entry, obs_module_text("Outro.EntryBottom"), "bottom");
 	obs_properties_add_int_slider(props, "slide_ms", obs_module_text("Outro.SlideTime"), 300, 2500, 50);
 	obs_properties_add_color(props, "background", obs_module_text("Outro.Background"));
+	obs_properties_add_bool(props, "sound_on", obs_module_text("Outro.SoundOn"));
+	obs_properties_add_int_slider(props, "sound_volume", obs_module_text("Outro.SoundVolume"), 0, 100, 1);
 	obs_properties_add_text(props, "hint", obs_module_text("Outro.Hint"), OBS_TEXT_INFO);
 	return props;
 }
