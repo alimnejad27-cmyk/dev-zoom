@@ -503,11 +503,30 @@ void buildTextures(Data *d, int cw, int ch)
 		put(NamePart, image, 0, nameTop);
 	}
 
-	/* Incoming messages line up on the right, the viewer's own on the left. */
+	/* The viewer writes first and the page answers. Incoming messages line up on the right, the viewer's own on
+	 * the left. */
 	const QFont message = chatFont(plain, 40, QFont::Normal);
 	const double incomingRight = kRefW - 150.0;
 	double y = nameTop + 220.0;
 	double w = 0.0, h = 0.0;
+	if (!look.reply.isEmpty()) {
+		const QFont own = chatFont(plain, 40, QFont::Normal);
+		const QImage image = paintBubble(look.reply, own, directBlue, scale, w, h);
+		put(ReplyBubble, image, 50, y);
+
+		/* A reaction on it, the way Direct hangs one under a message. */
+		QImage heart = blankImage(84, 68, scale);
+		RefPainter q(heart, scale);
+		q.setRenderHint(QPainter::SmoothPixmapTransform);
+		q.setPen(QPen(look.background, 5));
+		q.setBrush(incoming);
+		q.drawRoundedRect(QRectF(2.5, 2.5, 79, 63), 31.5, 31.5);
+		q.drawImage(QRectF(22, 14, 40, 40), emojiImage(0x2764));
+		q.end();
+		put(Heart, heart, 80, y + h - 22.0);
+		y += h + 62.0;
+	}
+
 	if (!look.headline.isEmpty()) {
 		const QImage image = paintBubble(look.headline, message, incoming, scale, w, h);
 		put(FirstBubble, image, incomingRight - w, y);
@@ -533,26 +552,7 @@ void buildTextures(Data *d, int cw, int ch)
 		q.end();
 		put(TypingDot, dot, incomingRight - 200.0 + 52.0, 44);
 	}
-	y += 40.0;
-	if (!look.reply.isEmpty()) {
-		const QFont own = chatFont(plain, 40, QFont::Normal);
-		const QImage image = paintBubble(look.reply, own, directBlue, scale, w, h);
-		put(ReplyBubble, image, 50, y);
-
-		/* A reaction on it, the way Direct hangs one under a message. */
-		QImage heart = blankImage(84, 68, scale);
-		RefPainter q(heart, scale);
-		q.setRenderHint(QPainter::SmoothPixmapTransform);
-		q.setPen(QPen(look.background, 5));
-		q.setBrush(incoming);
-		q.drawRoundedRect(QRectF(2.5, 2.5, 79, 63), 31.5, 31.5);
-		q.drawImage(QRectF(22, 14, 40, 40), emojiImage(0x2764));
-		q.end();
-		put(Heart, heart, 80, y + h - 22.0);
-		y += h + 90.0;
-	} else {
-		y += 100.0;
-	}
+	y += 58.0;
 
 	const double barTop = y;
 	{
@@ -1056,11 +1056,12 @@ void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, dou
 		littleFlip = 0;
 	}
 
-	/* The camera closes in slowly on the message once it is sent. */
+	/* The camera closes in slowly on the conversation once it is all there. */
 	const Part &reply = parts[ReplyBubble];
-	const double zoomAt = std::clamp((t - 4.2) / 3.5, 0.0, 1.0);
+	const double zoomAt = std::clamp((t - 4.8) / 3.5, 0.0, 1.0);
 	const float zoom = 1.0f + (reply.texture ? 0.07f * (float)(zoomAt * zoomAt * (3.0 - 2.0 * zoomAt)) : 0.0f);
-	const float pivotX = cw / 2.0f, pivotY = reply.y + reply.h / 2.0f;
+	const Part &last = parts[SecondBubble].texture ? parts[SecondBubble] : reply;
+	const float pivotX = cw / 2.0f, pivotY = (reply.y + last.y + last.h) / 2.0f;
 	gs_matrix_push();
 	gs_matrix_translate3f(pivotX * (1.0f - zoom), pivotY * (1.0f - zoom), 0.0f);
 	gs_matrix_scale3f(zoom, zoom, 1.0f);
@@ -1076,14 +1077,14 @@ void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, dou
 	const float name = settle(t, 0.1, 0.45);
 	drawPart(d, parts[NamePart], parts[NamePart].x, parts[NamePart].y + (1.0f - name) * 60.0f * scale, name);
 
-	popPart(d, parts[FirstBubble], t, 0.6, 1.0f);
-	popPart(d, parts[SecondBubble], t, 1.8, 1.0f);
+	popPart(d, parts[FirstBubble], t, 3.1, 1.0f);
+	popPart(d, parts[SecondBubble], t, 4.3, 1.0f);
 
 	/* The small webcam sits by the latest incoming message, or by the dots while one is being written. */
 	const Part *first = parts[FirstBubble].texture ? &parts[FirstBubble] : nullptr;
 	const Part *second = parts[SecondBubble].texture ? &parts[SecondBubble] : nullptr;
-	const bool typingFirst = first && t > 0.0 && t < 0.6;
-	const bool typingSecond = second && t > 1.1 && t < 1.8;
+	const bool typingFirst = first && t > 2.5 && t < 3.1;
+	const bool typingSecond = second && t > 3.6 && t < 4.3;
 	const Part *next = typingFirst ? first : (typingSecond ? second : nullptr);
 	if (next) {
 		const Part &bubble = parts[TypingBubble];
@@ -1096,7 +1097,7 @@ void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, dou
 	}
 	const Part *beside = next;
 	if (!beside)
-		beside = (second && t >= 1.8) ? second : (t >= 0.6 ? first : nullptr);
+		beside = (second && t >= 4.3) ? second : (t >= 3.1 ? first : nullptr);
 	if (beside) {
 		const float height = next ? parts[TypingBubble].h : beside->h;
 		drawCircle(d, little, littleFlip, cw / 2.0f + (1080.0f - 84.0f - 540.0f) * scale,
@@ -1104,8 +1105,8 @@ void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, dou
 	}
 
 	/* The viewer's message is typed into the bar, sent, and pops up. */
-	const bool typing = parts[Typed].texture && t >= 2.5 && t < 3.85;
-	const double typed = std::clamp((t - 2.5) / 1.1, 0.0, 1.0);
+	const bool typing = parts[Typed].texture && t >= 0.5 && t < 1.85;
+	const double typed = std::clamp((t - 0.5) / 1.1, 0.0, 1.0);
 	const int letters = (int)std::lround(typed * d->replyLength);
 	drawPart(d, parts[InputBar], parts[InputBar].x, parts[InputBar].y, 1.0f);
 	if (typing && letters > 0) {
@@ -1116,8 +1117,8 @@ void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, dou
 		drawPart(d, parts[Placeholder], parts[Placeholder].x, parts[Placeholder].y, 1.0f);
 		drawPart(d, parts[InputIcons], parts[InputIcons].x, parts[InputIcons].y, 1.0f);
 	}
-	popPart(d, parts[ReplyBubble], t, 3.85, 0.0f);
-	popPart(d, parts[Heart], t, 4.7, 0.5f);
+	popPart(d, parts[ReplyBubble], t, 1.85, 0.0f);
+	popPart(d, parts[Heart], t, 2.35, 0.5f);
 	gs_matrix_pop();
 }
 
@@ -1196,11 +1197,11 @@ uint32_t height(void *)
 
 void defaults(obs_data_t *settings)
 {
-	obs_data_set_default_string(settings, "headline", "کسب‌وکار شما برای ما مهمه");
+	obs_data_set_default_string(settings, "headline", "سلام، کسب‌وکار شما برای ما مهمه");
 	obs_data_set_default_string(settings, "line",
 				    "فروشگاهی می‌سازیم که خرید ازش راحت باشه");
 	obs_data_set_default_string(settings, "button", "برای مشاوره پیام بدید");
-	obs_data_set_default_string(settings, "reply", "سلام، مشاوره می‌خوام 👋");
+	obs_data_set_default_string(settings, "reply", "طراحی سایت فروشگاهی می‌خوام 👋");
 	obs_data_set_default_string(settings, "handle", "مهندسین سایت");
 	obs_data_set_default_string(settings, "avatar", "");
 	obs_data_set_default_string(settings, "cam", "");
@@ -1217,10 +1218,10 @@ obs_properties_t *properties(void *data)
 	obs_properties_t *props = obs_properties_create();
 	obs_properties_add_button2(props, "toggle", obs_module_text("Outro.Toggle"), toggleClicked, data);
 	obs_properties_add_text(props, "handle", obs_module_text("Outro.Handle"), OBS_TEXT_DEFAULT);
+	obs_properties_add_text(props, "reply", obs_module_text("Outro.Reply"), OBS_TEXT_DEFAULT);
 	obs_properties_add_text(props, "headline", obs_module_text("Outro.Headline"), OBS_TEXT_DEFAULT);
 	obs_properties_add_text(props, "line", obs_module_text("Outro.Line"), OBS_TEXT_DEFAULT);
 	obs_properties_add_text(props, "button", obs_module_text("Outro.Button"), OBS_TEXT_DEFAULT);
-	obs_properties_add_text(props, "reply", obs_module_text("Outro.Reply"), OBS_TEXT_DEFAULT);
 	obs_properties_add_path(props, "avatar", obs_module_text("Outro.Avatar"), OBS_PATH_FILE,
 				"Images (*.png *.jpg *.jpeg)", nullptr);
 	obs_property_t *cam = obs_properties_add_list(props, "cam", obs_module_text("Outro.Cam"), OBS_COMBO_TYPE_LIST,
