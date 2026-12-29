@@ -43,10 +43,6 @@ constexpr Key kKeys[] = {
 constexpr float kLength = 2.73f;
 /* When a change behind the closed halves is made, and when they start to part. */
 constexpr float kCoveredAt = 1.05f, kPartAt = 1.73f;
-/* A flat white layer runs a little ahead of each half on the way in and behind it on the way out, so an edge of it
- * shows while they move. Its lead in seconds of the reference timing, and the most it may be ahead as a share of
- * the travel. */
-constexpr float kLayerLead = 0.07f, kLayerMost = 0.14f;
 /* Seconds of movement smeared into one picture. */
 constexpr float kShutter = 0.04f;
 
@@ -175,7 +171,7 @@ struct Data {
 	obs_source_t *context = nullptr;
 	gs_effect_t *effect = nullptr;
 	gs_eparam_t *pA = nullptr, *pB = nullptr, *pLeft = nullptr, *pRight = nullptr;
-	gs_eparam_t *pShowB = nullptr, *pShift = nullptr, *pBlur = nullptr, *pLayerShift = nullptr;
+	gs_eparam_t *pShowB = nullptr, *pShift = nullptr, *pBlur = nullptr;
 	gs_eparam_t *pLineCenter = nullptr, *pLineLean = nullptr, *pGlowColor = nullptr, *pGlow = nullptr;
 	gs_eparam_t *pShade = nullptr, *pPunch = nullptr;
 
@@ -498,7 +494,6 @@ void *create(obs_data_t *settings, obs_source_t *source)
 	d->pShowB = gs_effect_get_param_by_name(effect, "show_b");
 	d->pShift = gs_effect_get_param_by_name(effect, "shift");
 	d->pBlur = gs_effect_get_param_by_name(effect, "blur");
-	d->pLayerShift = gs_effect_get_param_by_name(effect, "layer_shift");
 	d->pLineCenter = gs_effect_get_param_by_name(effect, "line_center");
 	d->pLineLean = gs_effect_get_param_by_name(effect, "line_lean");
 	d->pGlowColor = gs_effect_get_param_by_name(effect, "glow_color");
@@ -561,9 +556,6 @@ void renderHalves(Data *d, gs_texture_t *a, gs_texture_t *b, float t, uint32_t c
 	if (seconds >= kOpenAt && d->stage.compare_exchange_strong(expected, 0))
 		restartSound(d, 2);
 	const float off = offsetAt(seconds);
-	/* The lead shrinks to nothing at both ends, so the layer comes and goes with its half. */
-	const float lead = std::clamp(std::min(seconds, kLength - seconds), 0.0f, kLayerLead);
-	const float layer = std::max(std::min(offsetAt(seconds + lead), offsetAt(seconds - lead)), off - kLayerMost);
 	/* A half that is fully open has moved this share of the canvas width. */
 	const float travel = 0.5f + (float)((kSlant * cy / 2.0 + std::fabs(lineShift)) / cx);
 	/* Motion blur: the distance covered around this moment. The shader fades the ends of the streak, so it looks
@@ -599,7 +591,6 @@ void renderHalves(Data *d, gs_texture_t *a, gs_texture_t *b, float t, uint32_t c
 	gs_effect_set_float(d->pShowB, seconds >= kLength / 2.0f ? 1.0f : 0.0f);
 	gs_effect_set_float(d->pShift, off * travel);
 	gs_effect_set_float(d->pBlur, blur);
-	gs_effect_set_float(d->pLayerShift, layer * travel);
 	const char *technique = blur > 0.0f ? "Draw" : "DrawStill";
 	if (overlay) {
 		technique = blur > 0.0f ? "Overlay" : "OverlayStill";
