@@ -19,6 +19,8 @@ first for threads, files and where things go.
   outro, titles, dialog controls and buttons, and previews shown to him.
 - Nothing that looks AI-generated: no glassmorphism, frosted or blurred panels, neon or glow, gradients, drifting
   colored lights or heavy rounded pill buttons.
+- Sound effects follow the same rule: short, dry, natural sounds (a soft whoosh, a muted thud). No dings, chimes,
+  bells, sparkles or synthetic ringing tones. He judges them by ear: send him the file to listen to.
 - When a design copies a known app (the outro is Instagram Direct), follow that app's own flat look.
 
 ## Workflow
