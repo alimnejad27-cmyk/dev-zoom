@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "paint-helpers.hpp"
+#include "rich-text.hpp"
 #include "zoominator-controller.hpp"
 
 namespace zoominator_outro {
@@ -52,7 +53,9 @@ enum Piece {
 	Typed, /* the reply while it is typed into the input bar */
 	InputIcons,
 	Send,
-	Blank, /* where the webcam goes, for when there is none */
+	Blank,       /* where the webcam goes, for when there is none */
+	AvatarBig,   /* the page picture, when one is chosen: it takes the webcam's place */
+	AvatarSmall, /* the same, sized for the small circles so that it stays sharp */
 	PieceCount
 };
 
@@ -60,7 +63,7 @@ enum Piece {
 constexpr double kRefW = 1080.0, kRefH = 1920.0;
 
 struct Look {
-	QString headline, line, button, reply, handle;
+	QString headline, line, button, reply, handle, avatar;
 	QColor background;
 	int camSize = 38;   /* diameter of the large webcam, share of the column width, % */
 	int camY = 27;      /* middle of the large webcam, share of the column height, % */
@@ -159,20 +162,18 @@ void drawLine(QPainter &p, const QRectF &box, const QFont &font, const QColor &i
 /* A message bubble as wide as its text, at most maxWidth of text. */
 QImage paintBubble(const QString &text, const QFont &font, const QColor &fill, double scale, double &w, double &h)
 {
-	const int flags = Qt::TextWordWrap | Qt::AlignCenter;
-	const QFontMetricsF metrics(font);
-	const QRectF need = metrics.boundingRect(QRectF(0, 0, 780, 4000), flags, text);
-	w = std::ceil(need.width()) + 96.0;
-	h = std::max(108.0, std::ceil(need.height()) + 36.0);
+	const auto doc = richText(text, font, Qt::white, Qt::AlignHCenter, 780.0);
+	const QSizeF need = doc->size();
+	w = std::ceil(need.width()) + 80.0;
+	h = std::max(100.0, std::ceil(need.height()) + 36.0);
 
 	QImage image = blankImage(w, h, scale);
 	RefPainter p(image, scale);
+	p.setRenderHint(QPainter::SmoothPixmapTransform);
 	p.setBrush(fill);
-	p.drawRoundedRect(QRectF(0, 0, w, h), 54, 54);
-	p.setFont(font);
-	p.setPen(Qt::white);
-	p.setLayoutDirection(isRightToLeft(text) ? Qt::RightToLeft : Qt::LeftToRight);
-	p.drawText(QRectF(8, 0, w - 16, h), flags, text);
+	p.drawRoundedRect(QRectF(0, 0, w, h), 50, 50);
+	p.translate((w - need.width()) / 2.0, (h - need.height()) / 2.0);
+	doc->drawContents(&p);
 	p.end();
 	return image;
 }
@@ -415,11 +416,12 @@ void camPlace(const Look &look, int cw, int ch, double &size, double &cx, double
 void buildTextures(Data *d, int cw, int ch)
 {
 	const Look &look = d->look;
-	char *path = obs_module_file("fonts/Arad-Black.ttf");
-	const QString black = fontFamilyOfFile(QString::fromUtf8(path ? path : ""));
+	/* A plain text face in two weights, as the app being copied uses. */
+	char *path = obs_module_file("fonts/Vazirmatn-Regular.ttf");
+	const QString plain = fontFamilyOfFile(QString::fromUtf8(path ? path : ""));
 	bfree(path);
-	path = obs_module_file("fonts/Arad-ExtraBold.ttf");
-	const QString bold = fontFamilyOfFile(QString::fromUtf8(path ? path : ""));
+	path = obs_module_file("fonts/Vazirmatn-SemiBold.ttf");
+	const QString strong = fontFamilyOfFile(QString::fromUtf8(path ? path : ""));
 	bfree(path);
 
 	const double scale = std::min(cw / kRefW, ch / kRefH);
@@ -453,10 +455,9 @@ void buildTextures(Data *d, int cw, int ch)
 		drawIcon(p, 984, 40, 56, backIcon());
 		drawIcon(p, 50, 40, 56, videoIcon());
 		drawIcon(p, 150, 40, 56, callIcon());
-		drawLine(p, QRectF(300, 14, 530, 62), chatFont(black, 40, QFont::Black), Qt::white, look.handle,
+		drawLine(p, QRectF(300, 14, 530, 62), chatFont(strong, 38, QFont::DemiBold), Qt::white, look.handle,
 			 Qt::AlignRight);
-		drawLine(p, QRectF(300, 76, 530, 44), chatFont(bold, 30, QFont::ExtraBold), grey, status,
-			 Qt::AlignRight);
+		drawLine(p, QRectF(300, 76, 530, 44), chatFont(plain, 30, QFont::Normal), grey, status, Qt::AlignRight);
 		p.end();
 		put(HeaderPart, image, 0, 110);
 	}
@@ -472,20 +473,39 @@ void buildTextures(Data *d, int cw, int ch)
 		put(Blank, image, 0, 0);
 	}
 
+	const QImage chosen = look.avatar.isEmpty() ? QImage() : QImage(look.avatar);
+	if (!chosen.isNull()) {
+		const int side = std::min(chosen.width(), chosen.height());
+		const QImage square =
+			chosen.copy((chosen.width() - side) / 2, (chosen.height() - side) / 2, side, side);
+		const auto sized = [&](double pixels) {
+			const int size = std::max(16, (int)std::lround(pixels));
+			return square.scaled(size, size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+		};
+		put(AvatarBig, sized(diameter * scale), 0, 0);
+		put(AvatarSmall, sized(92.0 * scale), 0, 0);
+	}
+
 	const double nameTop = camY + diameter / 2.0 + 58.0;
 	{
-		QImage image = blankImage(kRefW, 80, scale);
+		QImage image = blankImage(kRefW, 170, scale);
 		RefPainter p(image, scale);
-		drawLine(p, QRectF(40, 0, kRefW - 80, 80), chatFont(black, 52, QFont::Black), Qt::white, look.handle,
-			 Qt::AlignHCenter);
+		drawLine(p, QRectF(40, 0, kRefW - 80, 80), chatFont(strong, 48, QFont::DemiBold), Qt::white,
+			 look.handle, Qt::AlignHCenter);
+		p.setPen(Qt::NoPen);
+		p.setBrush(incoming);
+		const QRectF button((kRefW - 280.0) / 2.0, 96, 280, 68);
+		p.drawRoundedRect(button, 16, 16);
+		drawLine(p, button, chatFont(strong, 30, QFont::DemiBold), Qt::white,
+			 QString::fromUtf8("مشاهده پروفایل"), Qt::AlignHCenter);
 		p.end();
 		put(NamePart, image, 0, nameTop);
 	}
 
 	/* Incoming messages line up on the right, the viewer's own on the left. */
-	const QFont message = chatFont(bold, 42, QFont::ExtraBold);
+	const QFont message = chatFont(plain, 40, QFont::Normal);
 	const double incomingRight = kRefW - 150.0;
-	double y = nameTop + 120.0;
+	double y = nameTop + 220.0;
 	double w = 0.0, h = 0.0;
 	if (!look.headline.isEmpty()) {
 		const QImage image = paintBubble(look.headline, message, incoming, scale, w, h);
@@ -514,7 +534,7 @@ void buildTextures(Data *d, int cw, int ch)
 	}
 	y += 40.0;
 	if (!look.reply.isEmpty()) {
-		const QFont own = chatFont(black, 46, QFont::Black);
+		const QFont own = chatFont(plain, 40, QFont::Normal);
 		const QImage image = paintBubble(look.reply, own, directBlue, scale, w, h);
 		put(ReplyBubble, image, 50, y);
 		y += h + 90.0;
@@ -536,16 +556,19 @@ void buildTextures(Data *d, int cw, int ch)
 		p.end();
 		put(InputBar, image, 40, barTop);
 	}
-	const QFont input = chatFont(bold, 40, QFont::ExtraBold);
+	const QFont input = chatFont(plain, 38, QFont::Normal);
 	const auto inputText = [&](Piece piece, const QString &text, const QColor &ink) {
 		if (text.isEmpty())
 			return;
 		/* As wide as the text, so that typing can uncover it from its start. */
-		const double width = std::min(660.0, std::ceil(QFontMetricsF(input).horizontalAdvance(text)) + 8.0);
+		const auto doc = richText(text, input, ink, Qt::AlignRight, 660.0);
+		const double width = std::ceil(doc->size().width());
 		QImage image = blankImage(width, 80, scale);
 		RefPainter p(image, scale);
+		p.setRenderHint(QPainter::SmoothPixmapTransform);
 		p.setClipRect(QRectF(0, 0, width, 80));
-		drawLine(p, QRectF(0, 0, width - 4, 80), input, ink, text, Qt::AlignRight);
+		p.translate(0, (80.0 - doc->size().height()) / 2.0);
+		doc->drawContents(&p);
 		p.end();
 		put(piece, image, 40 + 1000 - 145 - width, barTop + 26);
 	};
@@ -563,7 +586,8 @@ void buildTextures(Data *d, int cw, int ch)
 	{
 		QImage image = blankImage(150, 80, scale);
 		RefPainter p(image, scale);
-		drawLine(p, QRectF(0, 0, 150, 80), chatFont(black, 40, QFont::Black), directBlue, send, Qt::AlignLeft);
+		drawLine(p, QRectF(0, 0, 150, 80), chatFont(strong, 40, QFont::DemiBold), directBlue, send,
+			 Qt::AlignLeft);
 		p.end();
 		put(Send, image, 92, barTop + 26);
 	}
@@ -824,6 +848,7 @@ void update(void *data, obs_data_t *settings)
 	look.button = text("button");
 	look.reply = text("reply");
 	look.handle = text("handle");
+	look.avatar = text("avatar");
 	look.background = colorFromObs(obs_data_get_int(settings, "background"));
 	look.camSize = (int)obs_data_get_int(settings, "cam_size");
 	look.camY = (int)obs_data_get_int(settings, "cam_y");
@@ -1004,10 +1029,11 @@ void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, dou
 		gs_draw_sprite(d->backdrop, 0, (uint32_t)cw, (uint32_t)ch);
 
 	const Part *parts = d->parts;
+	gs_texture_t *little = parts[AvatarSmall].texture ? parts[AvatarSmall].texture : picture;
 	const float top = parts[HeaderPart].y;
 	drawPart(d, parts[HeaderPart], parts[HeaderPart].x, top, 1.0f);
 	const float headX = cw / 2.0f + (1080.0f - 176.0f - 540.0f) * scale;
-	drawCircle(d, picture, flip, headX, top + 70.0f * scale, 92.0f * scale, 1.0f);
+	drawCircle(d, little, flip, headX, top + 70.0f * scale, 92.0f * scale, 1.0f);
 
 	drawCircle(d, picture, flip, (float)camX, (float)camY, big, 1.0f);
 	drawPart(d, parts[NamePart], parts[NamePart].x, parts[NamePart].y, 1.0f);
@@ -1035,7 +1061,7 @@ void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, dou
 		beside = (second && t >= 1.8) ? second : (t >= 0.6 ? first : nullptr);
 	if (beside) {
 		const float height = next ? parts[TypingBubble].h : beside->h;
-		drawCircle(d, picture, flip, cw / 2.0f + (1080.0f - 84.0f - 540.0f) * scale,
+		drawCircle(d, little, flip, cw / 2.0f + (1080.0f - 84.0f - 540.0f) * scale,
 			   beside->y + height - 44.0f * scale, 88.0f * scale, 1.0f);
 	}
 
@@ -1093,8 +1119,11 @@ void render(void *data, gs_effect_t *)
 	const double t = age - (halves ? (double)d->openSec.load() : slideSec - 0.1);
 	const float big = (float)camSize;
 
-	gs_texture_t *picture = nullptr;
-	if (cam && shootCam(d, cam, share, crop, (uint32_t)std::max(16.0f, std::round(big))))
+	/* A chosen page picture takes the webcam's place, upright however the webcam is flipped. */
+	gs_texture_t *picture = d->parts[AvatarBig].texture;
+	if (picture)
+		flip = 0;
+	else if (cam && shootCam(d, cam, share, crop, (uint32_t)std::max(16.0f, std::round(big))))
 		picture = gs_texrender_get_texture(d->camShot);
 	obs_source_release(cam);
 
@@ -1131,6 +1160,7 @@ void defaults(obs_data_t *settings)
 	obs_data_set_default_string(settings, "button", "برای مشاوره پیام بدید");
 	obs_data_set_default_string(settings, "reply", "سلام، مشاوره می‌خوام 👋");
 	obs_data_set_default_string(settings, "handle", "مهندسین سایت");
+	obs_data_set_default_string(settings, "avatar", "");
 	obs_data_set_default_string(settings, "cam", "");
 	/* Colours are stored as 0xAABBGGRR. */
 	obs_data_set_default_int(settings, "background", 0xFF000000);
@@ -1149,6 +1179,8 @@ obs_properties_t *properties(void *data)
 	obs_properties_add_text(props, "line", obs_module_text("Outro.Line"), OBS_TEXT_DEFAULT);
 	obs_properties_add_text(props, "button", obs_module_text("Outro.Button"), OBS_TEXT_DEFAULT);
 	obs_properties_add_text(props, "reply", obs_module_text("Outro.Reply"), OBS_TEXT_DEFAULT);
+	obs_properties_add_path(props, "avatar", obs_module_text("Outro.Avatar"), OBS_PATH_FILE,
+				"Images (*.png *.jpg *.jpeg)", nullptr);
 	obs_property_t *cam = obs_properties_add_list(props, "cam", obs_module_text("Outro.Cam"), OBS_COMBO_TYPE_LIST,
 						      OBS_COMBO_FORMAT_STRING);
 	obs_property_list_add_string(cam, obs_module_text("Outro.CamDefault"), "");
