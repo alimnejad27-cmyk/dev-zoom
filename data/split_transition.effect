@@ -10,6 +10,7 @@ uniform texture2d tex_right;
 uniform float show_b; // 0 = the old scene behind the halves, 1 = the new one
 uniform float shift;
 uniform float blur;
+uniform float layer_shift; // the white layer under each half: how far it has moved out
 
 // Decorations. The dividing line is at line_center +- line_lean (top/bottom), as shares of the canvas width.
 uniform float line_center;
@@ -38,6 +39,13 @@ VertData VSDefault(VertData vert_in)
 	return vert_out;
 }
 
+// The white layers over "scene" (premultiplied), with their coverage on each side.
+float4 Layer(float4 scene, float left, float right)
+{
+	float a = 1.0 - (1.0 - left) * (1.0 - right);
+	return float4(scene.rgb * (1.0 - a) + float3(a, a, a), scene.a * (1.0 - a) + a);
+}
+
 // The moving halves over "scene" (premultiplied).
 float4 Moving(float2 uv, float4 scene)
 {
@@ -45,6 +53,8 @@ float4 Moving(float2 uv, float4 scene)
 	// streak fades out softly instead of ending in a hard copy.
 	float4 left = float4(0.0, 0.0, 0.0, 0.0);
 	float4 right = float4(0.0, 0.0, 0.0, 0.0);
+	float under_left = 0.0;
+	float under_right = 0.0;
 	for (int i = 0; i < 32; i++) {
 		float at = (float(i) + 0.5) / 32.0 - 0.5;
 		float w = 1.0 - abs(at) * 2.0; // the 32 weights add up to 16
@@ -58,13 +68,18 @@ float4 Moving(float2 uv, float4 scene)
 		float ra = r.a * step(0.0, rx) * step(rx, 1.0) * w;
 		left += float4(l.rgb * la, la);
 		right += float4(r.rgb * ra, ra);
+		float ux = uv.x + layer_shift + blur * at;
+		float vx = uv.x - layer_shift - blur * at;
+		under_left += tex_left.Sample(tex_sampler, float2(ux, uv.y)).a * step(0.0, ux) * step(ux, 1.0) * w;
+		under_right += tex_right.Sample(tex_sampler, float2(vx, uv.y)).a * step(0.0, vx) * step(vx, 1.0) * w;
 	}
 	left /= 16.0;
 	right /= 16.0;
 
-	float3 col = scene.rgb * (1.0 - left.a) + left.rgb;
+	float4 base = Layer(scene, under_left / 16.0, under_right / 16.0);
+	float3 col = base.rgb * (1.0 - left.a) + left.rgb;
 	col = col * (1.0 - right.a) + right.rgb;
-	float alpha = scene.a * (1.0 - left.a) + left.a;
+	float alpha = base.a * (1.0 - left.a) + left.a;
 	alpha = alpha * (1.0 - right.a) + right.a;
 	return float4(col, alpha);
 }
@@ -79,9 +94,15 @@ float4 Still(float2 uv, float4 scene)
 	float la = l.a * step(0.0, lx) * step(lx, 1.0);
 	float ra = r.a * step(0.0, rx) * step(rx, 1.0);
 
-	float3 col = scene.rgb * (1.0 - la) + l.rgb * la;
+	float ux = uv.x + layer_shift;
+	float vx = uv.x - layer_shift;
+	float ul = tex_left.Sample(tex_sampler, float2(ux, uv.y)).a * step(0.0, ux) * step(ux, 1.0);
+	float vr = tex_right.Sample(tex_sampler, float2(vx, uv.y)).a * step(0.0, vx) * step(vx, 1.0);
+	float4 base = Layer(scene, ul, vr);
+
+	float3 col = base.rgb * (1.0 - la) + l.rgb * la;
 	col = col * (1.0 - ra) + r.rgb * ra;
-	float alpha = scene.a * (1.0 - la) + la;
+	float alpha = base.a * (1.0 - la) + la;
 	alpha = alpha * (1.0 - ra) + ra;
 	return float4(col, alpha);
 }
