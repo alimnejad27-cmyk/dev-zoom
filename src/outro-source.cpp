@@ -54,8 +54,9 @@ enum Piece {
 	InputIcons,
 	Send,
 	Blank,       /* where the webcam goes, for when there is none */
-	AvatarBig,   /* the page picture, when one is chosen: it takes the webcam's place */
+	AvatarBig,   /* the page picture, when one is chosen: it stands in while the webcam has no picture */
 	AvatarSmall, /* the same, sized for the small circles so that it stays sharp */
+	Heart,       /* the reaction on the message once it is sent */
 	PieceCount
 };
 
@@ -537,6 +538,17 @@ void buildTextures(Data *d, int cw, int ch)
 		const QFont own = chatFont(plain, 40, QFont::Normal);
 		const QImage image = paintBubble(look.reply, own, directBlue, scale, w, h);
 		put(ReplyBubble, image, 50, y);
+
+		/* A reaction on it, the way Direct hangs one under a message. */
+		QImage heart = blankImage(84, 68, scale);
+		RefPainter q(heart, scale);
+		q.setRenderHint(QPainter::SmoothPixmapTransform);
+		q.setPen(QPen(look.background, 5));
+		q.setBrush(incoming);
+		q.drawRoundedRect(QRectF(2.5, 2.5, 79, 63), 31.5, 31.5);
+		q.drawImage(QRectF(22, 14, 40, 40), emojiImage(0x2764));
+		q.end();
+		put(Heart, heart, 80, y + h - 22.0);
 		y += h + 90.0;
 	} else {
 		y += 100.0;
@@ -1016,7 +1028,14 @@ void drawCircle(Data *d, gs_texture_t *picture, uint32_t flip, float cx, float c
 	gs_matrix_pop();
 }
 
-/* The whole chat at the canvas' size, t seconds into its messages. */
+/* 0..1 over "length" seconds from "at", fast at first and settling gently. */
+float settle(double t, double at, double length)
+{
+	const double p = std::clamp((t - at) / length, 0.0, 1.0);
+	return (float)(1.0 - std::pow(1.0 - p, 3.0));
+}
+
+/* The whole chat at the canvas' size, t seconds into its messages. "picture" goes in the large circle. */
 void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, double camX, double camY, double camSize,
 	      double t)
 {
@@ -1029,14 +1048,33 @@ void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, dou
 		gs_draw_sprite(d->backdrop, 0, (uint32_t)cw, (uint32_t)ch);
 
 	const Part *parts = d->parts;
-	gs_texture_t *little = parts[AvatarSmall].texture ? parts[AvatarSmall].texture : picture;
+	/* The chosen page picture goes in the small circles, upright however the webcam is flipped. */
+	gs_texture_t *little = picture;
+	uint32_t littleFlip = flip;
+	if (parts[AvatarSmall].texture) {
+		little = parts[AvatarSmall].texture;
+		littleFlip = 0;
+	}
+
+	/* The camera closes in slowly on the message once it is sent. */
+	const Part &reply = parts[ReplyBubble];
+	const double zoomAt = std::clamp((t - 4.2) / 3.5, 0.0, 1.0);
+	const float zoom = 1.0f + (reply.texture ? 0.07f * (float)(zoomAt * zoomAt * (3.0 - 2.0 * zoomAt)) : 0.0f);
+	const float pivotX = cw / 2.0f, pivotY = reply.y + reply.h / 2.0f;
+	gs_matrix_push();
+	gs_matrix_translate3f(pivotX * (1.0f - zoom), pivotY * (1.0f - zoom), 0.0f);
+	gs_matrix_scale3f(zoom, zoom, 1.0f);
+
 	const float top = parts[HeaderPart].y;
 	drawPart(d, parts[HeaderPart], parts[HeaderPart].x, top, 1.0f);
 	const float headX = cw / 2.0f + (1080.0f - 176.0f - 540.0f) * scale;
-	drawCircle(d, little, flip, headX, top + 70.0f * scale, 92.0f * scale, 1.0f);
+	drawCircle(d, little, littleFlip, headX, top + 70.0f * scale, 92.0f * scale, 1.0f);
 
-	drawCircle(d, picture, flip, (float)camX, (float)camY, big, 1.0f);
-	drawPart(d, parts[NamePart], parts[NamePart].x, parts[NamePart].y, 1.0f);
+	/* The picture, then the name and button, arrive one after the other. */
+	const float face = settle(t, -0.1, 0.5);
+	drawCircle(d, picture, flip, (float)camX, (float)camY, big * (0.6f + 0.4f * face), face);
+	const float name = settle(t, 0.1, 0.45);
+	drawPart(d, parts[NamePart], parts[NamePart].x, parts[NamePart].y + (1.0f - name) * 60.0f * scale, name);
 
 	popPart(d, parts[FirstBubble], t, 0.6, 1.0f);
 	popPart(d, parts[SecondBubble], t, 1.8, 1.0f);
@@ -1061,7 +1099,7 @@ void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, dou
 		beside = (second && t >= 1.8) ? second : (t >= 0.6 ? first : nullptr);
 	if (beside) {
 		const float height = next ? parts[TypingBubble].h : beside->h;
-		drawCircle(d, little, flip, cw / 2.0f + (1080.0f - 84.0f - 540.0f) * scale,
+		drawCircle(d, little, littleFlip, cw / 2.0f + (1080.0f - 84.0f - 540.0f) * scale,
 			   beside->y + height - 44.0f * scale, 88.0f * scale, 1.0f);
 	}
 
@@ -1079,6 +1117,8 @@ void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, dou
 		drawPart(d, parts[InputIcons], parts[InputIcons].x, parts[InputIcons].y, 1.0f);
 	}
 	popPart(d, parts[ReplyBubble], t, 3.85, 0.0f);
+	popPart(d, parts[Heart], t, 4.7, 0.5f);
+	gs_matrix_pop();
 }
 
 void render(void *data, gs_effect_t *)
@@ -1116,16 +1156,18 @@ void render(void *data, gs_effect_t *)
 	/* From the bottom the chat itself moves; with the split overlay it is simply there behind the halves. */
 	const float away = halves ? 0.0f : (float)std::max(1.0 - eased(age / slideSec), eased(left / slideSec));
 	/* The messages start as the chat comes into view. */
-	const double t = age - (halves ? (double)d->openSec.load() : slideSec - 0.1);
+	/* The halves take a moment to leave the middle, so the chat waits that long before it comes to life. */
+	const double t = age - (halves ? (double)d->openSec.load() + 0.65 : slideSec - 0.1);
 	const float big = (float)camSize;
 
-	/* A chosen page picture takes the webcam's place, upright however the webcam is flipped. */
-	gs_texture_t *picture = d->parts[AvatarBig].texture;
-	if (picture)
-		flip = 0;
-	else if (cam && shootCam(d, cam, share, crop, (uint32_t)std::max(16.0f, std::round(big))))
+	gs_texture_t *picture = nullptr;
+	if (cam && shootCam(d, cam, share, crop, (uint32_t)std::max(16.0f, std::round(big))))
 		picture = gs_texrender_get_texture(d->camShot);
 	obs_source_release(cam);
+	if (!picture && d->parts[AvatarBig].texture) {
+		picture = d->parts[AvatarBig].texture;
+		flip = 0;
+	}
 
 	const bool previous = gs_framebuffer_srgb_enabled();
 	gs_enable_framebuffer_srgb(true);
