@@ -1,6 +1,7 @@
 #include "split-transition.hpp"
 
 #include <obs-module.h>
+#include <obs-frontend-api.h>
 
 #include <QColor>
 #include <QFont>
@@ -193,7 +194,9 @@ struct Data {
 	/* Overlay only: a play request from the hotkey or the button, and the playback position. */
 	std::atomic<bool> playRequested{false};
 	std::atomic<float> progress{-1.0f}; /* 0..1 while playing, -1 when idle; written by videoTick */
-	std::atomic<int> durationMs{2730};
+	std::atomic<int> durationMs{1800};
+	std::atomic<bool> changed{false}; /* the overlay's settings, so it shows itself again */
+	double previewIn = 0.0;           /* seconds until it does; graphics thread only */
 	std::atomic<bool> holdRequested{false};
 	bool holding = false; /* stay closed until asked again; graphics thread only */
 	double elapsed = 0.0; /* seconds, graphics thread only */
@@ -653,21 +656,20 @@ void defaults(obs_data_t *settings)
 	obs_data_set_default_int(settings, "font_weight", 900);
 	obs_data_set_default_string(settings, "font_file", "");
 	obs_data_set_default_int(settings, "text_scale", 100);
-	obs_data_set_default_int(settings, "duration_ms", 2730);
-	obs_data_set_default_int(settings, "softness", 0);
+	obs_data_set_default_int(settings, "duration_ms", 1800);
+	obs_data_set_default_int(settings, "softness", 55);
 	obs_data_set_default_int(settings, "pause_ms", 0);
 	obs_data_set_default_bool(settings, "glow_on", true);
 	obs_data_set_default_int(settings, "glow_color", 0xFF29A6EB);
 	obs_data_set_default_bool(settings, "impact_on", true);
 	obs_data_set_default_bool(settings, "shadow_on", true);
 	obs_data_set_default_bool(settings, "sound_on", true);
-	obs_data_set_default_int(settings, "sound_volume", 70);
+	obs_data_set_default_int(settings, "sound_volume", 50);
 	obs_data_set_default_string(settings, "sound_file", "");
 }
 
-obs_properties_t *properties(void *)
+void addSettings(obs_properties_t *props)
 {
-	obs_properties_t *props = obs_properties_create();
 	obs_properties_add_text(props, "right_text", obs_module_text("Split.RightText"), OBS_TEXT_DEFAULT);
 	obs_properties_add_color(props, "right_box", obs_module_text("Split.RightBox"));
 	obs_properties_add_color(props, "right_ink", obs_module_text("Split.RightInk"));
@@ -692,6 +694,12 @@ obs_properties_t *properties(void *)
 	obs_properties_add_int_slider(props, "sound_volume", obs_module_text("Split.SoundVolume"), 0, 100, 1);
 	obs_properties_add_path(props, "sound_file", obs_module_text("Split.SoundFile"), OBS_PATH_FILE,
 				"Audio (*.wav *.mp3 *.ogg *.m4a *.flac)", nullptr);
+}
+
+obs_properties_t *properties(void *)
+{
+	obs_properties_t *props = obs_properties_create();
+	addSettings(props);
 	return props;
 }
 
@@ -777,9 +785,34 @@ void overlayDestroy(void *data)
 	destroy(d);
 }
 
+void overlayUpdate(void *data, obs_data_t *settings)
+{
+	update(data, settings);
+	static_cast<Data *>(data)->changed = true;
+}
+
+/* Plays once after a change to the settings, when they have stopped moving (a slider sends many). Never into a
+ * recording or a stream, and not over an overlay that is being held closed: that one shows the change as it is. */
+void previewChange(Data *d, float seconds)
+{
+	if (d->changed.exchange(false))
+		d->previewIn = 0.4;
+	if (d->previewIn <= 0.0)
+		return;
+	d->previewIn -= seconds;
+	if (d->previewIn > 0.0 || (d->holding && d->progress.load() >= 0.0f) || obs_frontend_recording_active() ||
+	    obs_frontend_streaming_active())
+		return;
+	d->holding = false;
+	d->elapsed = 0.0;
+	d->progress = 0.0f;
+	queueSounds(d);
+}
+
 void overlayTick(void *data, float seconds)
 {
 	auto *d = static_cast<Data *>(data);
+	previewChange(d, seconds);
 	const bool idle = d->progress.load() < 0.0f;
 	const bool play = d->playRequested.exchange(false);
 	const bool hold = d->holdRequested.exchange(false);
@@ -829,10 +862,12 @@ uint32_t overlayHeight(void *)
 
 obs_properties_t *overlayProperties(void *data)
 {
-	obs_properties_t *props = properties(data);
+	/* The buttons come first, to be at hand without scrolling. */
+	obs_properties_t *props = obs_properties_create();
 	obs_properties_add_button2(props, "play", obs_module_text("Split.Play"), overlayPlayClicked, data);
 	obs_properties_add_button2(props, "hold", obs_module_text("Split.Hold"), overlayHoldClicked, data);
 	obs_properties_add_text(props, "hotkey_hint", obs_module_text("Split.HotkeyHint"), OBS_TEXT_INFO);
+	addSettings(props);
 	return props;
 }
 
@@ -845,7 +880,7 @@ void registerOverlay()
 	info.get_name = overlayName;
 	info.create = overlayCreate;
 	info.destroy = overlayDestroy;
-	info.update = update;
+	info.update = overlayUpdate;
 	info.get_defaults = defaults;
 	info.get_properties = overlayProperties;
 	info.video_tick = overlayTick;
