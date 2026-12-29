@@ -177,86 +177,228 @@ QImage paintBubble(const QString &text, const QFont &font, const QColor &fill, d
 	return image;
 }
 
-/* The icons are simple line drawings on a 24 x 24 grid. */
+/* The icons are from Remix Icon 4.6.0 (Apache License 2.0, https://github.com/Remix-Design/RemixIcon): filled
+ * outlines on a 24 x 24 grid, copied from its SVG files. */
 void drawIcon(QPainter &p, double x, double y, double size, const QPainterPath &path)
 {
 	p.save();
 	p.translate(x, y);
 	p.scale(size / 24.0, size / 24.0);
-	p.setBrush(Qt::NoBrush);
-	p.setPen(QPen(Qt::white, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+	p.setPen(Qt::NoPen);
+	p.setBrush(Qt::white);
 	p.drawPath(path);
 	p.restore();
 }
 
 QPainterPath backIcon()
 {
-	QPainterPath path(QPointF(9, 5));
-	path.lineTo(16, 12);
-	path.lineTo(9, 19);
+	QPainterPath path;
+	path.setFillRule(Qt::WindingFill);
+	path.moveTo(13.172, 12.001);
+	path.lineTo(8.222, 7.051);
+	path.lineTo(9.636, 5.637);
+	path.lineTo(16, 12.001);
+	path.lineTo(9.636, 18.365);
+	path.lineTo(8.222, 16.95);
+	path.lineTo(13.172, 12.001);
+	path.closeSubpath();
 	return path;
 }
 
 QPainterPath callIcon()
 {
-	QPainterPath path(QPointF(5, 4));
-	path.lineTo(9, 4);
-	path.lineTo(11, 9);
-	path.lineTo(8, 11);
-	path.cubicTo(9.5, 14, 11, 15.5, 14, 17);
-	path.lineTo(16, 14);
-	path.lineTo(21, 16);
-	path.lineTo(21, 19);
-	path.cubicTo(21, 20, 20, 21, 19, 21);
-	path.cubicTo(10, 20.5, 3.5, 14, 3, 6);
-	path.cubicTo(3, 5, 4, 4, 5, 4);
+	QPainterPath path;
+	path.setFillRule(Qt::WindingFill);
+	path.moveTo(9.366, 10.682);
+	path.cubicTo(10.302, 12.329, 11.671, 13.698, 13.318, 14.634);
+	path.lineTo(14.202, 13.396);
+	path.cubicTo(14.496, 12.985, 15.052, 12.857, 15.496, 13.1);
+	path.cubicTo(16.902, 13.868, 18.457, 14.335, 20.079, 14.464);
+	path.cubicTo(20.599, 14.505, 21, 14.939, 21, 15.461);
+	path.lineTo(21, 19.923);
+	path.cubicTo(21, 20.436, 20.612, 20.866, 20.102, 20.918);
+	path.cubicTo(19.572, 20.973, 19.038, 21, 18.5, 21);
+	path.cubicTo(9.94, 21, 3, 14.06, 3, 5.5);
+	path.cubicTo(3, 4.962, 3.027, 4.428, 3.082, 3.898);
+	path.cubicTo(3.134, 3.388, 3.564, 3, 4.077, 3);
+	path.lineTo(8.539, 3);
+	path.cubicTo(9.061, 3, 9.495, 3.401, 9.536, 3.921);
+	path.cubicTo(9.665, 5.543, 10.132, 7.098, 10.9, 8.504);
+	path.cubicTo(11.143, 8.948, 11.015, 9.504, 10.604, 9.798);
+	path.lineTo(9.366, 10.682);
+	path.closeSubpath();
+	path.moveTo(6.844, 10.025);
+	path.lineTo(8.744, 8.668);
+	path.cubicTo(8.205, 7.505, 7.836, 6.272, 7.647, 5);
+	path.lineTo(5.009, 5);
+	path.cubicTo(5.003, 5.166, 5, 5.333, 5, 5.5);
+	path.cubicTo(5, 12.956, 11.044, 19, 18.5, 19);
+	path.cubicTo(18.667, 19, 18.834, 18.997, 19, 18.991);
+	path.lineTo(19, 16.353);
+	path.cubicTo(17.728, 16.164, 16.495, 15.794, 15.332, 15.256);
+	path.lineTo(13.975, 17.156);
+	path.cubicTo(13.426, 16.942, 12.896, 16.692, 12.387, 16.406);
+	path.lineTo(12.329, 16.373);
+	path.cubicTo(10.37, 15.259, 8.741, 13.63, 7.627, 11.671);
+	path.lineTo(7.594, 11.613);
+	path.cubicTo(7.308, 11.104, 7.058, 10.574, 6.844, 10.025);
+	path.closeSubpath();
 	return path;
 }
 
 QPainterPath videoIcon()
 {
 	QPainterPath path;
-	path.addRoundedRect(3, 6, 12, 12, 3, 3);
-	path.moveTo(15, 10);
-	path.lineTo(21, 7);
-	path.lineTo(21, 17);
-	path.lineTo(15, 14);
+	path.setFillRule(Qt::WindingFill);
+	path.moveTo(17, 9.2);
+	path.lineTo(22.213, 5.551);
+	path.cubicTo(22.439, 5.392, 22.751, 5.447, 22.91, 5.674);
+	path.cubicTo(22.968, 5.758, 23, 5.858, 23, 5.96);
+	path.lineTo(23, 18.04);
+	path.cubicTo(23, 18.316, 22.776, 18.54, 22.5, 18.54);
+	path.cubicTo(22.397, 18.54, 22.297, 18.508, 22.213, 18.449);
+	path.lineTo(17, 14.8);
+	path.lineTo(17, 19);
+	path.cubicTo(17, 19.552, 16.552, 20, 16, 20);
+	path.lineTo(2, 20);
+	path.cubicTo(1.448, 20, 1, 19.552, 1, 19);
+	path.lineTo(1, 5);
+	path.cubicTo(1, 4.448, 1.448, 4, 2, 4);
+	path.lineTo(16, 4);
+	path.cubicTo(16.552, 4, 17, 4.448, 17, 5);
+	path.lineTo(17, 9.2);
+	path.closeSubpath();
+	path.moveTo(17, 12.359);
+	path.lineTo(21, 15.159);
+	path.lineTo(21, 8.841);
+	path.lineTo(17, 11.641);
+	path.lineTo(17, 12.359);
+	path.closeSubpath();
+	path.moveTo(3, 6);
+	path.lineTo(3, 18);
+	path.lineTo(15, 18);
+	path.lineTo(15, 6);
+	path.lineTo(3, 6);
+	path.closeSubpath();
+	path.moveTo(5, 8);
+	path.lineTo(7, 8);
+	path.lineTo(7, 10);
+	path.lineTo(5, 10);
+	path.lineTo(5, 8);
+	path.closeSubpath();
 	return path;
 }
 
 QPainterPath cameraIcon()
 {
 	QPainterPath path;
-	path.addRoundedRect(3, 7, 18, 13, 4, 4);
-	path.addEllipse(QPointF(12, 13.5), 3.5, 3.5);
-	path.moveTo(8, 7);
-	path.lineTo(10, 4);
-	path.lineTo(14, 4);
-	path.lineTo(16, 7);
+	path.setFillRule(Qt::WindingFill);
+	path.moveTo(9.828, 5);
+	path.lineTo(7.828, 7);
+	path.lineTo(4, 7);
+	path.lineTo(4, 19);
+	path.lineTo(20, 19);
+	path.lineTo(20, 7);
+	path.lineTo(16.172, 7);
+	path.lineTo(14.172, 5);
+	path.lineTo(9.828, 5);
+	path.closeSubpath();
+	path.moveTo(9, 3);
+	path.lineTo(15, 3);
+	path.lineTo(17, 5);
+	path.lineTo(21, 5);
+	path.cubicTo(21.552, 5, 22, 5.448, 22, 6);
+	path.lineTo(22, 20);
+	path.cubicTo(22, 20.552, 21.552, 21, 21, 21);
+	path.lineTo(3, 21);
+	path.cubicTo(2.448, 21, 2, 20.552, 2, 20);
+	path.lineTo(2, 6);
+	path.cubicTo(2, 5.448, 2.448, 5, 3, 5);
+	path.lineTo(7, 5);
+	path.lineTo(9, 3);
+	path.closeSubpath();
+	path.moveTo(12, 18);
+	path.cubicTo(8.962, 18, 6.5, 15.538, 6.5, 12.5);
+	path.cubicTo(6.5, 9.462, 8.962, 7, 12, 7);
+	path.cubicTo(15.038, 7, 17.5, 9.462, 17.5, 12.5);
+	path.cubicTo(17.5, 15.538, 15.038, 18, 12, 18);
+	path.closeSubpath();
+	path.moveTo(12, 16);
+	path.cubicTo(13.933, 16, 15.5, 14.433, 15.5, 12.5);
+	path.cubicTo(15.5, 10.567, 13.933, 9, 12, 9);
+	path.cubicTo(10.067, 9, 8.5, 10.567, 8.5, 12.5);
+	path.cubicTo(8.5, 14.433, 10.067, 16, 12, 16);
+	path.closeSubpath();
 	return path;
 }
 
 QPainterPath micIcon()
 {
 	QPainterPath path;
-	path.addRoundedRect(9, 3, 6, 11, 3, 3);
-	path.moveTo(5, 11);
-	path.cubicTo(5, 20, 19, 20, 19, 11);
-	path.moveTo(12, 18);
-	path.lineTo(12, 21);
+	path.setFillRule(Qt::WindingFill);
+	path.moveTo(12, 3);
+	path.cubicTo(10.343, 3, 9, 4.343, 9, 6);
+	path.lineTo(9, 10);
+	path.cubicTo(9, 11.657, 10.343, 13, 12, 13);
+	path.cubicTo(13.657, 13, 15, 11.657, 15, 10);
+	path.lineTo(15, 6);
+	path.cubicTo(15, 4.343, 13.657, 3, 12, 3);
+	path.closeSubpath();
+	path.moveTo(12, 1);
+	path.cubicTo(14.761, 1, 17, 3.239, 17, 6);
+	path.lineTo(17, 10);
+	path.cubicTo(17, 12.761, 14.761, 15, 12, 15);
+	path.cubicTo(9.238, 15, 7, 12.761, 7, 10);
+	path.lineTo(7, 6);
+	path.cubicTo(7, 3.239, 9.238, 1, 12, 1);
+	path.closeSubpath();
+	path.moveTo(3.055, 11);
+	path.lineTo(5.071, 11);
+	path.cubicTo(5.556, 14.392, 8.473, 17, 12, 17);
+	path.cubicTo(15.526, 17, 18.444, 14.392, 18.929, 11);
+	path.lineTo(20.945, 11);
+	path.cubicTo(20.484, 15.172, 17.171, 18.484, 13, 18.945);
+	path.lineTo(13, 23);
+	path.lineTo(11, 23);
+	path.lineTo(11, 18.945);
+	path.cubicTo(6.828, 18.484, 3.516, 15.172, 3.055, 11);
+	path.closeSubpath();
 	return path;
 }
 
 QPainterPath pictureIcon()
 {
 	QPainterPath path;
-	path.addRoundedRect(3, 3, 18, 18, 4, 4);
-	path.addEllipse(QPointF(9, 9), 1.6, 1.6);
-	path.moveTo(4, 18);
-	path.lineTo(10, 12);
-	path.lineTo(15, 17);
-	path.lineTo(17, 15);
-	path.lineTo(21, 19);
+	path.setFillRule(Qt::WindingFill);
+	path.moveTo(2.992, 21);
+	path.cubicTo(2.444, 21, 2, 20.555, 2, 20.007);
+	path.lineTo(2, 3.993);
+	path.cubicTo(2, 3.445, 2.455, 3, 2.992, 3);
+	path.lineTo(21.008, 3);
+	path.cubicTo(21.556, 3, 22, 3.445, 22, 3.993);
+	path.lineTo(22, 20.007);
+	path.cubicTo(22, 20.555, 21.545, 21, 21.008, 21);
+	path.lineTo(2.992, 21);
+	path.closeSubpath();
+	path.moveTo(20, 15);
+	path.lineTo(20, 5);
+	path.lineTo(4, 5);
+	path.lineTo(4, 19);
+	path.lineTo(14, 9);
+	path.lineTo(20, 15);
+	path.closeSubpath();
+	path.moveTo(20, 17.828);
+	path.lineTo(14, 11.828);
+	path.lineTo(6.828, 19);
+	path.lineTo(20, 19);
+	path.lineTo(20, 17.828);
+	path.closeSubpath();
+	path.moveTo(8, 11);
+	path.cubicTo(6.895, 11, 6, 10.105, 6, 9);
+	path.cubicTo(6, 7.895, 6.895, 7, 8, 7);
+	path.cubicTo(9.105, 7, 10, 7.895, 10, 9);
+	path.cubicTo(10, 10.105, 9.105, 11, 8, 11);
+	path.closeSubpath();
 	return path;
 }
 
