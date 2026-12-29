@@ -60,6 +60,17 @@ enum Piece {
 	PieceCount
 };
 
+/* The sounds of the conversation: what plays, and when in seconds of the chat's own time. */
+enum Sound { SentSound, LikeSound, ArriveSound, SoundCount };
+constexpr const char *kSoundFiles[SoundCount] = {"sounds/chat_send.wav", "sounds/chat_like.wav", "sounds/chat_in.wav"};
+/* Output channels that carry them into the recording (titles, the split and the zoom use 54 to 61). */
+constexpr uint32_t kSoundChannel[SoundCount] = {51, 52, 53};
+struct Cue {
+	double at;
+	Sound sound;
+};
+constexpr Cue kCues[] = {{1.85, SentSound}, {2.35, LikeSound}, {3.1, ArriveSound}, {4.3, ArriveSound}};
+
 /* The chat is designed on a 1080x1920 column and scaled to fit the canvas. */
 constexpr double kRefW = 1080.0, kRefH = 1920.0;
 
@@ -96,6 +107,8 @@ struct Data {
 	obs_sceneitem_crop camCrop = {};
 	uint32_t camFlip = 0;
 
+	obs_source_t *sound[SoundCount] = {}; /* private media sources, null when silent; guarded by mutex */
+
 	std::atomic<uint64_t> shownSince{0};   /* 0 = not shown */
 	std::atomic<uint64_t> leavingSince{0}; /* 0 = not sliding out */
 	std::atomic<float> openSec{0.0f};      /* from shownSince until the split halves part */
@@ -104,6 +117,8 @@ struct Data {
 	Part parts[PieceCount];
 	gs_texture_t *backdrop = nullptr; /* one pixel of the background colour */
 	int replyLength = 1;
+	uint64_t heardSince = 0; /* the showing whose sounds are being played */
+	double heardUpTo = 0.0;  /* its chat time when they were last looked at */
 
 	/* UI thread only. */
 	QString camName; /* empty = the webcam chosen in Zoominator's settings */
@@ -503,11 +518,30 @@ void buildTextures(Data *d, int cw, int ch)
 		put(NamePart, image, 0, nameTop);
 	}
 
-	/* Incoming messages line up on the right, the viewer's own on the left. */
+	/* The viewer writes first and the page answers. Incoming messages line up on the right, the viewer's own on
+	 * the left. */
 	const QFont message = chatFont(plain, 40, QFont::Normal);
 	const double incomingRight = kRefW - 150.0;
 	double y = nameTop + 220.0;
 	double w = 0.0, h = 0.0;
+	if (!look.reply.isEmpty()) {
+		const QFont own = chatFont(plain, 40, QFont::Normal);
+		const QImage image = paintBubble(look.reply, own, directBlue, scale, w, h);
+		put(ReplyBubble, image, 50, y);
+
+		/* A reaction on it, the way Direct hangs one under a message. */
+		QImage heart = blankImage(84, 68, scale);
+		RefPainter q(heart, scale);
+		q.setRenderHint(QPainter::SmoothPixmapTransform);
+		q.setPen(QPen(look.background, 5));
+		q.setBrush(incoming);
+		q.drawRoundedRect(QRectF(2.5, 2.5, 79, 63), 31.5, 31.5);
+		q.drawImage(QRectF(22, 14, 40, 40), emojiImage(0x2764));
+		q.end();
+		put(Heart, heart, 80, y + h - 22.0);
+		y += h + 62.0;
+	}
+
 	if (!look.headline.isEmpty()) {
 		const QImage image = paintBubble(look.headline, message, incoming, scale, w, h);
 		put(FirstBubble, image, incomingRight - w, y);
@@ -533,26 +567,7 @@ void buildTextures(Data *d, int cw, int ch)
 		q.end();
 		put(TypingDot, dot, incomingRight - 200.0 + 52.0, 44);
 	}
-	y += 40.0;
-	if (!look.reply.isEmpty()) {
-		const QFont own = chatFont(plain, 40, QFont::Normal);
-		const QImage image = paintBubble(look.reply, own, directBlue, scale, w, h);
-		put(ReplyBubble, image, 50, y);
-
-		/* A reaction on it, the way Direct hangs one under a message. */
-		QImage heart = blankImage(84, 68, scale);
-		RefPainter q(heart, scale);
-		q.setRenderHint(QPainter::SmoothPixmapTransform);
-		q.setPen(QPen(look.background, 5));
-		q.setBrush(incoming);
-		q.drawRoundedRect(QRectF(2.5, 2.5, 79, 63), 31.5, 31.5);
-		q.drawImage(QRectF(22, 14, 40, 40), emojiImage(0x2764));
-		q.end();
-		put(Heart, heart, 80, y + h - 22.0);
-		y += h + 90.0;
-	} else {
-		y += 100.0;
-	}
+	y += 58.0;
 
 	const double barTop = y;
 	{
@@ -612,6 +627,100 @@ void buildTextures(Data *d, int cw, int ch)
 	d->canvasW = cw;
 	d->canvasH = ch;
 	d->dirty = false;
+}
+
+/* ---- The sounds ---- */
+
+void releaseSounds(Data *d)
+{
+	for (int i = 0; i < SoundCount; ++i) {
+		obs_source_t *old = nullptr;
+		{
+			std::lock_guard<std::mutex> lock(d->mutex);
+			std::swap(old, d->sound[i]);
+		}
+		if (!old)
+			continue;
+		obs_source_t *onChannel = obs_get_output_source(kSoundChannel[i]);
+		if (onChannel == old)
+			obs_set_output_source(kSoundChannel[i], nullptr);
+		obs_source_release(onChannel);
+		obs_source_release(old);
+	}
+}
+
+void loadSounds(Data *d, obs_data_t *settings)
+{
+	const bool on = obs_data_get_bool(settings, "sound_on");
+	const float volume = (float)obs_data_get_int(settings, "sound_volume") / 100.0f;
+	if (!on) {
+		releaseSounds(d);
+		return;
+	}
+	for (int i = 0; i < SoundCount; ++i) {
+		{
+			/* Already loaded: only the volume can have changed. */
+			std::lock_guard<std::mutex> lock(d->mutex);
+			if (d->sound[i]) {
+				obs_source_set_volume(d->sound[i], volume);
+				continue;
+			}
+		}
+		char *path = obs_module_file(kSoundFiles[i]);
+		if (!path)
+			continue;
+		obs_data_t *s = obs_data_create();
+		obs_data_set_bool(s, "is_local_file", true);
+		obs_data_set_string(s, "local_file", path);
+		obs_data_set_bool(s, "looping", false);
+		obs_data_set_bool(s, "close_when_inactive", false);
+		obs_data_set_bool(s, "restart_on_activate", false);
+		obs_data_set_bool(s, "hw_decode", false);
+		obs_data_set_bool(s, "clear_on_media_end", false);
+		obs_source_t *source = obs_source_create_private("ffmpeg_source", "Zoominator Outro sound", s);
+		obs_data_release(s);
+		bfree(path);
+		if (!source)
+			continue;
+		obs_source_set_volume(source, volume);
+		std::lock_guard<std::mutex> lock(d->mutex);
+		d->sound[i] = source;
+	}
+}
+
+/* UI thread: puts this source's sounds on the output channels, silent until they are restarted. */
+void connectSounds(Data *d)
+{
+	for (int i = 0; i < SoundCount; ++i) {
+		obs_source_t *source = nullptr;
+		{
+			std::lock_guard<std::mutex> lock(d->mutex);
+			source = obs_source_get_ref(d->sound[i]);
+		}
+		obs_set_output_source(kSoundChannel[i], source);
+		obs_source_release(source);
+	}
+}
+
+/* Graphics thread: plays what the chat has reached at time t since it was last drawn. */
+void playCues(Data *d, uint64_t since, double t)
+{
+	if (d->heardSince != since) {
+		d->heardSince = since;
+		d->heardUpTo = 0.0;
+	}
+	for (const Cue &cue : kCues) {
+		if (d->heardUpTo >= cue.at || t < cue.at)
+			continue;
+		/* A message that is left empty makes no sound. */
+		const Piece piece = cue.sound != ArriveSound ? ReplyBubble : cue.at < 4.0 ? FirstBubble : SecondBubble;
+		if (!d->parts[piece].texture)
+			continue;
+		std::lock_guard<std::mutex> lock(d->mutex);
+		if (d->sound[cue.sound])
+			obs_source_media_restart(d->sound[cue.sound]);
+	}
+	d->heardUpTo = std::max(d->heardUpTo, t);
 }
 
 /* ---- The change of the scene (UI thread) ---- */
@@ -728,6 +837,7 @@ void show(Data *d)
 		/* A split overlay the user is holding closed stays in front. */
 		for (obs_sceneitem_t *split : splits)
 			obs_sceneitem_set_order(split, OBS_ORDER_MOVE_TOP);
+		connectSounds(d);
 		d->leavingSince = 0;
 		d->shownSince = os_gettime_ns();
 	}
@@ -867,6 +977,7 @@ void update(void *data, obs_data_t *settings)
 	look.slideMs = (int)obs_data_get_int(settings, "slide_ms");
 	look.halves = strcmp(obs_data_get_string(settings, "entry"), "bottom") != 0;
 	d->camName = text("cam");
+	loadSounds(d, settings);
 
 	std::lock_guard<std::mutex> lock(d->mutex);
 	d->look = look;
@@ -925,6 +1036,7 @@ void destroy(void *data)
 		obs_hotkey_unregister(d->hotkey);
 	if (d->shown)
 		active = false;
+	releaseSounds(d);
 	obs_source_release(d->camSource);
 	obs_enter_graphics();
 	for (const Part &part : d->parts)
@@ -1056,11 +1168,12 @@ void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, dou
 		littleFlip = 0;
 	}
 
-	/* The camera closes in slowly on the message once it is sent. */
+	/* The camera closes in slowly on the conversation once it is all there. */
 	const Part &reply = parts[ReplyBubble];
-	const double zoomAt = std::clamp((t - 4.2) / 3.5, 0.0, 1.0);
+	const double zoomAt = std::clamp((t - 4.8) / 3.5, 0.0, 1.0);
 	const float zoom = 1.0f + (reply.texture ? 0.07f * (float)(zoomAt * zoomAt * (3.0 - 2.0 * zoomAt)) : 0.0f);
-	const float pivotX = cw / 2.0f, pivotY = reply.y + reply.h / 2.0f;
+	const Part &last = parts[SecondBubble].texture ? parts[SecondBubble] : reply;
+	const float pivotX = cw / 2.0f, pivotY = (reply.y + last.y + last.h) / 2.0f;
 	gs_matrix_push();
 	gs_matrix_translate3f(pivotX * (1.0f - zoom), pivotY * (1.0f - zoom), 0.0f);
 	gs_matrix_scale3f(zoom, zoom, 1.0f);
@@ -1076,14 +1189,14 @@ void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, dou
 	const float name = settle(t, 0.1, 0.45);
 	drawPart(d, parts[NamePart], parts[NamePart].x, parts[NamePart].y + (1.0f - name) * 60.0f * scale, name);
 
-	popPart(d, parts[FirstBubble], t, 0.6, 1.0f);
-	popPart(d, parts[SecondBubble], t, 1.8, 1.0f);
+	popPart(d, parts[FirstBubble], t, 3.1, 1.0f);
+	popPart(d, parts[SecondBubble], t, 4.3, 1.0f);
 
 	/* The small webcam sits by the latest incoming message, or by the dots while one is being written. */
 	const Part *first = parts[FirstBubble].texture ? &parts[FirstBubble] : nullptr;
 	const Part *second = parts[SecondBubble].texture ? &parts[SecondBubble] : nullptr;
-	const bool typingFirst = first && t > 0.0 && t < 0.6;
-	const bool typingSecond = second && t > 1.1 && t < 1.8;
+	const bool typingFirst = first && t > 2.5 && t < 3.1;
+	const bool typingSecond = second && t > 3.6 && t < 4.3;
 	const Part *next = typingFirst ? first : (typingSecond ? second : nullptr);
 	if (next) {
 		const Part &bubble = parts[TypingBubble];
@@ -1096,7 +1209,7 @@ void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, dou
 	}
 	const Part *beside = next;
 	if (!beside)
-		beside = (second && t >= 1.8) ? second : (t >= 0.6 ? first : nullptr);
+		beside = (second && t >= 4.3) ? second : (t >= 3.1 ? first : nullptr);
 	if (beside) {
 		const float height = next ? parts[TypingBubble].h : beside->h;
 		drawCircle(d, little, littleFlip, cw / 2.0f + (1080.0f - 84.0f - 540.0f) * scale,
@@ -1104,8 +1217,8 @@ void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, dou
 	}
 
 	/* The viewer's message is typed into the bar, sent, and pops up. */
-	const bool typing = parts[Typed].texture && t >= 2.5 && t < 3.85;
-	const double typed = std::clamp((t - 2.5) / 1.1, 0.0, 1.0);
+	const bool typing = parts[Typed].texture && t >= 0.5 && t < 1.85;
+	const double typed = std::clamp((t - 0.5) / 1.1, 0.0, 1.0);
 	const int letters = (int)std::lround(typed * d->replyLength);
 	drawPart(d, parts[InputBar], parts[InputBar].x, parts[InputBar].y, 1.0f);
 	if (typing && letters > 0) {
@@ -1116,8 +1229,8 @@ void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, dou
 		drawPart(d, parts[Placeholder], parts[Placeholder].x, parts[Placeholder].y, 1.0f);
 		drawPart(d, parts[InputIcons], parts[InputIcons].x, parts[InputIcons].y, 1.0f);
 	}
-	popPart(d, parts[ReplyBubble], t, 3.85, 0.0f);
-	popPart(d, parts[Heart], t, 4.7, 0.5f);
+	popPart(d, parts[ReplyBubble], t, 1.85, 0.0f);
+	popPart(d, parts[Heart], t, 2.35, 0.5f);
 	gs_matrix_pop();
 }
 
@@ -1160,6 +1273,9 @@ void render(void *data, gs_effect_t *)
 	const double t = age - (halves ? (double)d->openSec.load() + 0.65 : slideSec - 0.1);
 	const float big = (float)camSize;
 
+	if (!leaving)
+		playCues(d, since, t);
+
 	gs_texture_t *picture = nullptr;
 	if (cam && shootCam(d, cam, share, crop, (uint32_t)std::max(16.0f, std::round(big))))
 		picture = gs_texrender_get_texture(d->camShot);
@@ -1196,11 +1312,11 @@ uint32_t height(void *)
 
 void defaults(obs_data_t *settings)
 {
-	obs_data_set_default_string(settings, "headline", "کسب‌وکار شما برای ما مهمه");
+	obs_data_set_default_string(settings, "headline", "سلام، کسب‌وکار شما برای ما مهمه");
 	obs_data_set_default_string(settings, "line",
 				    "فروشگاهی می‌سازیم که خرید ازش راحت باشه");
 	obs_data_set_default_string(settings, "button", "برای مشاوره پیام بدید");
-	obs_data_set_default_string(settings, "reply", "سلام، مشاوره می‌خوام 👋");
+	obs_data_set_default_string(settings, "reply", "طراحی سایت فروشگاهی می‌خوام 👋");
 	obs_data_set_default_string(settings, "handle", "مهندسین سایت");
 	obs_data_set_default_string(settings, "avatar", "");
 	obs_data_set_default_string(settings, "cam", "");
@@ -1210,6 +1326,8 @@ void defaults(obs_data_t *settings)
 	obs_data_set_default_int(settings, "cam_y", 27);
 	obs_data_set_default_int(settings, "slide_ms", 900);
 	obs_data_set_default_string(settings, "entry", "halves");
+	obs_data_set_default_bool(settings, "sound_on", true);
+	obs_data_set_default_int(settings, "sound_volume", 50);
 }
 
 obs_properties_t *properties(void *data)
@@ -1217,10 +1335,10 @@ obs_properties_t *properties(void *data)
 	obs_properties_t *props = obs_properties_create();
 	obs_properties_add_button2(props, "toggle", obs_module_text("Outro.Toggle"), toggleClicked, data);
 	obs_properties_add_text(props, "handle", obs_module_text("Outro.Handle"), OBS_TEXT_DEFAULT);
+	obs_properties_add_text(props, "reply", obs_module_text("Outro.Reply"), OBS_TEXT_DEFAULT);
 	obs_properties_add_text(props, "headline", obs_module_text("Outro.Headline"), OBS_TEXT_DEFAULT);
 	obs_properties_add_text(props, "line", obs_module_text("Outro.Line"), OBS_TEXT_DEFAULT);
 	obs_properties_add_text(props, "button", obs_module_text("Outro.Button"), OBS_TEXT_DEFAULT);
-	obs_properties_add_text(props, "reply", obs_module_text("Outro.Reply"), OBS_TEXT_DEFAULT);
 	obs_properties_add_path(props, "avatar", obs_module_text("Outro.Avatar"), OBS_PATH_FILE,
 				"Images (*.png *.jpg *.jpeg)", nullptr);
 	obs_property_t *cam = obs_properties_add_list(props, "cam", obs_module_text("Outro.Cam"), OBS_COMBO_TYPE_LIST,
@@ -1245,6 +1363,8 @@ obs_properties_t *properties(void *data)
 	obs_property_list_add_string(entry, obs_module_text("Outro.EntryBottom"), "bottom");
 	obs_properties_add_int_slider(props, "slide_ms", obs_module_text("Outro.SlideTime"), 300, 2500, 50);
 	obs_properties_add_color(props, "background", obs_module_text("Outro.Background"));
+	obs_properties_add_bool(props, "sound_on", obs_module_text("Outro.SoundOn"));
+	obs_properties_add_int_slider(props, "sound_volume", obs_module_text("Outro.SoundVolume"), 0, 100, 1);
 	obs_properties_add_text(props, "hint", obs_module_text("Outro.Hint"), OBS_TEXT_INFO);
 	return props;
 }
