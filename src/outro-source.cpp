@@ -1186,7 +1186,7 @@ void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, dou
 	/* The camera closes in slowly on the conversation once it is all there. */
 	const Part &reply = parts[ReplyBubble];
 	const double zoomAt = std::clamp((t - 4.8) / 3.5, 0.0, 1.0);
-	const float zoom = 1.0f + (reply.texture ? 0.07f * (float)(zoomAt * zoomAt * (3.0 - 2.0 * zoomAt)) : 0.0f);
+	const float zoom = 1.0f + (reply.texture ? 0.035f * (float)(zoomAt * zoomAt * (3.0 - 2.0 * zoomAt)) : 0.0f);
 	const Part &last = parts[SecondBubble].texture ? parts[SecondBubble] : reply;
 	const float pivotX = cw / 2.0f, pivotY = (reply.y + last.y + last.h) / 2.0f;
 	gs_matrix_push();
