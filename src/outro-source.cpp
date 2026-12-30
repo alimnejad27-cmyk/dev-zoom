@@ -53,10 +53,11 @@ enum Piece {
 	Typed, /* the reply while it is typed into the input bar */
 	InputIcons,
 	Send,
-	Blank,       /* where the webcam goes, for when there is none */
-	AvatarBig,   /* the page picture, when one is chosen: it stands in while the webcam has no picture */
-	AvatarSmall, /* the same, sized for the small circles so that it stays sharp */
-	Heart,       /* the reaction on the message once it is sent */
+	Blank,        /* where the webcam goes, for when there is none */
+	AvatarBig,    /* the page picture, when one is chosen: it stands in while the webcam has no picture */
+	AvatarSmall,  /* the same, sized for the small circles so that it stays sharp */
+	Heart,        /* the reaction on the message once it is sent */
+	CallToAction, /* the large button that takes the input bar's place at the end */
 	PieceCount
 };
 
@@ -71,13 +72,16 @@ struct Cue {
 };
 constexpr Cue kCues[] = {{1.85, SentSound}, {2.35, LikeSound}, {3.1, ArriveSound}, {4.3, ArriveSound}};
 
+/* When the button takes the input bar's place, in seconds of the chat's own time. */
+constexpr double kInviteAt = 5.3;
+
 /* The chat is designed on a 1080x1920 column and scaled to fit the canvas. */
 constexpr double kRefW = 1080.0, kRefH = 1920.0;
 
 struct Look {
-	QString headline, line, button, reply, handle, avatar;
+	QString headline, line, button, reply, handle, avatar, cta;
 	QColor background;
-	int camSize = 38;   /* diameter of the large webcam, share of the column width, % */
+	int camSize = 34;   /* diameter of the large webcam, share of the column width, % */
 	int camY = 27;      /* middle of the large webcam, share of the column height, % */
 	int slideMs = 900;  /* time to slide in from the bottom, and the same to leave */
 	bool halves = true; /* change behind the split overlay instead of sliding in from the bottom */
@@ -178,16 +182,16 @@ void drawLine(QPainter &p, const QRectF &box, const QFont &font, const QColor &i
 /* A message bubble as wide as its text, at most maxWidth of text. */
 QImage paintBubble(const QString &text, const QFont &font, const QColor &fill, double scale, double &w, double &h)
 {
-	const auto doc = richText(text, font, Qt::white, Qt::AlignHCenter, 780.0);
+	const auto doc = richText(text, font, Qt::white, Qt::AlignHCenter, 800.0);
 	const QSizeF need = doc->size();
-	w = std::ceil(need.width()) + 80.0;
-	h = std::max(100.0, std::ceil(need.height()) + 36.0);
+	w = std::ceil(need.width()) + 88.0;
+	h = std::max(114.0, std::ceil(need.height()) + 40.0);
 
 	QImage image = blankImage(w, h, scale);
 	RefPainter p(image, scale);
 	p.setRenderHint(QPainter::SmoothPixmapTransform);
 	p.setBrush(fill);
-	p.drawRoundedRect(QRectF(0, 0, w, h), 50, 50);
+	p.drawRoundedRect(QRectF(0, 0, w, h), 56, 56);
 	p.translate((w - need.width()) / 2.0, (h - need.height()) / 2.0);
 	doc->drawContents(&p);
 	p.end();
@@ -520,12 +524,12 @@ void buildTextures(Data *d, int cw, int ch)
 
 	/* The viewer writes first and the page answers. Incoming messages line up on the right, the viewer's own on
 	 * the left. */
-	const QFont message = chatFont(plain, 40, QFont::Normal);
+	const QFont message = chatFont(plain, 44, QFont::Normal);
 	const double incomingRight = kRefW - 150.0;
-	double y = nameTop + 220.0;
+	double y = nameTop + 208.0;
 	double w = 0.0, h = 0.0;
 	if (!look.reply.isEmpty()) {
-		const QFont own = chatFont(plain, 40, QFont::Normal);
+		const QFont own = chatFont(plain, 44, QFont::Normal);
 		const QImage image = paintBubble(look.reply, own, directBlue, scale, w, h);
 		put(ReplyBubble, image, 50, y);
 
@@ -570,6 +574,16 @@ void buildTextures(Data *d, int cw, int ch)
 	y += 58.0;
 
 	const double barTop = y;
+	if (!look.cta.isEmpty()) {
+		QImage image = blankImage(1000, 132, scale);
+		RefPainter p(image, scale);
+		p.setBrush(directBlue);
+		p.drawRoundedRect(QRectF(0, 0, 1000, 132), 20, 20);
+		drawLine(p, QRectF(20, 0, 960, 132), chatFont(strong, 50, QFont::DemiBold), Qt::white, look.cta,
+			 Qt::AlignHCenter);
+		p.end();
+		put(CallToAction, image, 40, barTop);
+	}
 	{
 		QImage image = blankImage(1000, 132, scale);
 		RefPainter p(image, scale);
@@ -971,6 +985,7 @@ void update(void *data, obs_data_t *settings)
 	look.reply = text("reply");
 	look.handle = text("handle");
 	look.avatar = text("avatar");
+	look.cta = text("cta");
 	look.background = colorFromObs(obs_data_get_int(settings, "background"));
 	look.camSize = (int)obs_data_get_int(settings, "cam_size");
 	look.camY = (int)obs_data_get_int(settings, "cam_y");
@@ -1220,15 +1235,20 @@ void drawChat(Data *d, gs_texture_t *picture, uint32_t flip, int cw, int ch, dou
 	const bool typing = parts[Typed].texture && t >= 0.5 && t < 1.85;
 	const double typed = std::clamp((t - 0.5) / 1.1, 0.0, 1.0);
 	const int letters = (int)std::lround(typed * d->replyLength);
-	drawPart(d, parts[InputBar], parts[InputBar].x, parts[InputBar].y, 1.0f);
-	if (typing && letters > 0) {
-		drawPart(d, parts[Typed], parts[Typed].x, parts[Typed].y, 1.0f, 1.0f, 0.5f, 0.5f,
-			 (float)letters / (float)d->replyLength);
-		drawPart(d, parts[Send], parts[Send].x, parts[Send].y, 1.0f);
-	} else {
-		drawPart(d, parts[Placeholder], parts[Placeholder].x, parts[Placeholder].y, 1.0f);
-		drawPart(d, parts[InputIcons], parts[InputIcons].x, parts[InputIcons].y, 1.0f);
+	/* Once the conversation has been read, the button says what to do next. */
+	const bool invite = parts[CallToAction].texture && t >= kInviteAt;
+	if (!invite) {
+		drawPart(d, parts[InputBar], parts[InputBar].x, parts[InputBar].y, 1.0f);
+		if (typing && letters > 0) {
+			drawPart(d, parts[Typed], parts[Typed].x, parts[Typed].y, 1.0f, 1.0f, 0.5f, 0.5f,
+				 (float)letters / (float)d->replyLength);
+			drawPart(d, parts[Send], parts[Send].x, parts[Send].y, 1.0f);
+		} else {
+			drawPart(d, parts[Placeholder], parts[Placeholder].x, parts[Placeholder].y, 1.0f);
+			drawPart(d, parts[InputIcons], parts[InputIcons].x, parts[InputIcons].y, 1.0f);
+		}
 	}
+	popPart(d, parts[CallToAction], t, kInviteAt, 0.5f);
 	popPart(d, parts[ReplyBubble], t, 1.85, 0.0f);
 	popPart(d, parts[Heart], t, 2.35, 0.5f);
 	gs_matrix_pop();
@@ -1319,10 +1339,11 @@ void defaults(obs_data_t *settings)
 	obs_data_set_default_string(settings, "reply", "طراحی سایت فروشگاهی می‌خوام 👋");
 	obs_data_set_default_string(settings, "handle", "مهندسین سایت");
 	obs_data_set_default_string(settings, "avatar", "");
+	obs_data_set_default_string(settings, "cta", "برای مشاوره دایرکت بدید");
 	obs_data_set_default_string(settings, "cam", "");
 	/* Colours are stored as 0xAABBGGRR. */
 	obs_data_set_default_int(settings, "background", 0xFF000000);
-	obs_data_set_default_int(settings, "cam_size", 38);
+	obs_data_set_default_int(settings, "cam_size", 34);
 	obs_data_set_default_int(settings, "cam_y", 27);
 	obs_data_set_default_int(settings, "slide_ms", 900);
 	obs_data_set_default_string(settings, "entry", "halves");
@@ -1339,6 +1360,7 @@ obs_properties_t *properties(void *data)
 	obs_properties_add_text(props, "headline", obs_module_text("Outro.Headline"), OBS_TEXT_DEFAULT);
 	obs_properties_add_text(props, "line", obs_module_text("Outro.Line"), OBS_TEXT_DEFAULT);
 	obs_properties_add_text(props, "button", obs_module_text("Outro.Button"), OBS_TEXT_DEFAULT);
+	obs_properties_add_text(props, "cta", obs_module_text("Outro.Cta"), OBS_TEXT_DEFAULT);
 	obs_properties_add_path(props, "avatar", obs_module_text("Outro.Avatar"), OBS_PATH_FILE,
 				"Images (*.png *.jpg *.jpeg)", nullptr);
 	obs_property_t *cam = obs_properties_add_list(props, "cam", obs_module_text("Outro.Cam"), OBS_COMBO_TYPE_LIST,
