@@ -287,7 +287,8 @@ void buildImages(Data *d, int w, int h)
 	right.translate(0, baseline);
 	left.translate(0, baseline);
 
-	const double gap = size * 0.09;
+	/* Halves of one color show no dividing line, so the words need a real space between them. */
+	const double gap = size * (s.rightBox == s.leftBox ? 0.14 : 0.09);
 	right.translate(w / 2.0 + gap - slantedEdge(right, h / 2.0, -1), 0);
 	left.translate(w / 2.0 - gap - slantedEdge(left, h / 2.0, 1), 0);
 
