@@ -462,9 +462,9 @@ void defaults(obs_data_t *settings)
 		settings, "titles",
 		"فیلتر لحظه‌ای محصولات\nخرید در چند قدم ساده\nنمایش عالی روی موبایل");
 	/* Colours are stored as 0xAABBGGRR. */
-	obs_data_set_default_int(settings, "box", 0xFF141414);
-	obs_data_set_default_int(settings, "ink", 0xFFFFFFFF);
-	obs_data_set_default_int(settings, "accent", 0xFF29A6EB);
+	obs_data_set_default_int(settings, "box", 0xFFFFF2EC);
+	obs_data_set_default_int(settings, "ink", 0xFF000000);
+	obs_data_set_default_int(settings, "accent", 0xFFFF6000);
 	obs_data_set_default_int(settings, "font_weight", 800);
 	obs_data_set_default_string(settings, "font_file", "");
 	obs_data_set_default_int(settings, "text_scale", 100);
