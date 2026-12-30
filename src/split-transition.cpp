@@ -97,13 +97,17 @@ float offsetAt(float seconds)
 	return kKeys[n - 1].off;
 }
 
-/* The user's timing over the animation's own clock. The travelling parts get longer with softness and the two
- * half-open pauses get longer by the chosen time; the closed part stays. Everything else (sounds, jolt, hold) is
- * timed on the animation's clock, so it follows. With both at zero the motion is the reference one. */
+/* The stop while half open, in milliseconds, that the keys above have at the default length. A shorter one blends
+ * the movement into a path without any stop. */
+constexpr int kUsualPauseMs = 220;
+
+/* The user's timing over the animation's own clock. The travelling parts get longer with softness, each of the two
+ * half-open stops lasts the chosen time, and the closed part stays. Everything else (sounds, jolt, hold) is timed
+ * on the animation's clock, so it follows. */
 struct Timing {
 	double scale = 1.0;    /* real seconds per second of the animation */
 	double softness = 0.0; /* 0..1: travelling takes up to three times as long */
-	double pause = 0.0;    /* seconds added to each half-open pause */
+	double pause = 0.0;    /* seconds each half-open stop lasts */
 
 	struct Span {
 		double end; /* on the animation's clock */
@@ -115,8 +119,9 @@ struct Timing {
 
 	double length(double from, const Span &span) const
 	{
-		return (span.end - from) * scale * (span.travel ? 1.0 + 2.0 * softness : 1.0) +
-		       (span.halfOpen ? pause : 0.0);
+		if (span.halfOpen)
+			return pause;
+		return (span.end - from) * scale * (span.travel ? 1.0 + 2.0 * softness : 1.0);
 	}
 
 	/* Real seconds from the start until the animation's clock shows "at". */
@@ -138,7 +143,7 @@ struct Timing {
 		double from = 0.0;
 		for (const Span &span : kSpans) {
 			const double whole = length(from, span);
-			if (seconds <= whole)
+			if (whole > 0.0 && seconds <= whole)
 				return from + (span.end - from) * std::max(0.0, seconds) / whole;
 			seconds -= whole;
 			from = span.end;
@@ -176,7 +181,7 @@ struct Data {
 	gs_eparam_t *pShade = nullptr, *pPunch = nullptr;
 
 	std::atomic<int> softness{0}; /* % */
-	std::atomic<int> pauseMs{0};
+	std::atomic<int> pauseMs{kUsualPauseMs};
 	std::atomic<bool> glowOn{true}, impactOn{true}, shadowOn{true};
 	std::atomic<uint32_t> glowColor{0xFF29A6EB};
 
@@ -211,6 +216,23 @@ Timing timingOf(const Data *d)
 	timing.softness = std::clamp(d->softness.load(), 0, 100) / 100.0;
 	timing.pause = std::max(0, d->pauseMs.load()) / 1000.0;
 	return timing;
+}
+
+/* How far the halves are from closed, "real" seconds after the start. */
+float offsetAfter(const Timing &timing, double real)
+{
+	const float kept = offsetAt((float)timing.clock(real));
+	const float stop = (float)std::min(1.0, timing.pause * 1000.0 / kUsualPauseMs);
+	if (stop >= 1.0f)
+		return kept;
+	/* One easing movement in, the hold, and one out. */
+	const double closed = timing.real(0.95), part = timing.real(kPartAt);
+	double away = 0.0;
+	if (real < closed)
+		away = std::pow(1.0 - std::max(0.0, real) / closed, 3.0);
+	else if (real > part)
+		away = std::pow(std::min(1.0, (real - part) / (timing.total() - part)), 3.0);
+	return stop * kept + (1.0f - stop) * (float)away;
 }
 
 /* The word as an outline, baseline at y = 0. */
@@ -439,7 +461,7 @@ void update(void *data, obs_data_t *settings)
 
 	d->durationMs = (int)obs_data_get_int(settings, "duration_ms");
 	d->softness = (int)obs_data_get_int(settings, "softness");
-	d->pauseMs = (int)obs_data_get_int(settings, "pause_ms");
+	d->pauseMs = (int)obs_data_get_int(settings, "half_pause_ms");
 	if (obs_source_get_type(d->context) == OBS_SOURCE_TYPE_TRANSITION)
 		obs_transition_enable_fixed(d->context, true, (uint32_t)std::lround(timingOf(d).total() * 1000.0));
 
@@ -556,15 +578,14 @@ void renderHalves(Data *d, gs_texture_t *a, gs_texture_t *b, float t, uint32_t c
 	expected = 2;
 	if (seconds >= kOpenAt && d->stage.compare_exchange_strong(expected, 0))
 		restartSound(d, 2);
-	const float off = offsetAt(seconds);
+	const float off = offsetAfter(timing, real);
 	/* A half that is fully open has moved this share of the canvas width. */
 	const float travel = 0.5f + (float)((kSlant * cy / 2.0 + std::fabs(lineShift)) / cx);
 	/* Motion blur: the distance covered around this moment. The shader fades the ends of the streak, so it looks
 	 * about half as long as this. */
 	const double shutter = kShutter * timing.scale / 2.0;
-	const float blur = std::fabs(offsetAt((float)timing.clock(real + shutter)) -
-				     offsetAt((float)timing.clock(real - shutter))) *
-			   travel;
+	const float blur =
+		std::fabs(offsetAfter(timing, real + shutter) - offsetAfter(timing, real - shutter)) * travel;
 
 	const bool previous = gs_framebuffer_srgb_enabled();
 	gs_enable_framebuffer_srgb(true);
@@ -659,7 +680,7 @@ void defaults(obs_data_t *settings)
 	obs_data_set_default_int(settings, "text_scale", 85);
 	obs_data_set_default_int(settings, "duration_ms", 1800);
 	obs_data_set_default_int(settings, "softness", 55);
-	obs_data_set_default_int(settings, "pause_ms", 0);
+	obs_data_set_default_int(settings, "half_pause_ms", kUsualPauseMs);
 	obs_data_set_default_bool(settings, "glow_on", true);
 	obs_data_set_default_int(settings, "glow_color", 0xFFFFF2EC);
 	obs_data_set_default_bool(settings, "impact_on", true);
@@ -686,7 +707,7 @@ void addSettings(obs_properties_t *props)
 	obs_properties_add_int_slider(props, "text_scale", obs_module_text("Split.TextScale"), 50, 140, 1);
 	obs_properties_add_int_slider(props, "duration_ms", obs_module_text("Split.Duration"), 1000, 6000, 10);
 	obs_properties_add_int_slider(props, "softness", obs_module_text("Split.Softness"), 0, 100, 1);
-	obs_properties_add_int_slider(props, "pause_ms", obs_module_text("Split.Pause"), 0, 2000, 10);
+	obs_properties_add_int_slider(props, "half_pause_ms", obs_module_text("Split.Pause"), 0, 3000, 10);
 	obs_properties_add_bool(props, "glow_on", obs_module_text("Split.GlowOn"));
 	obs_properties_add_color(props, "glow_color", obs_module_text("Split.GlowColor"));
 	obs_properties_add_bool(props, "impact_on", obs_module_text("Split.ImpactOn"));
