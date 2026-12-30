@@ -650,18 +650,18 @@ void defaults(obs_data_t *settings)
 	obs_data_set_default_string(settings, "right_text", "مهندسین");
 	obs_data_set_default_string(settings, "left_text", "سایت");
 	/* Colours are stored as 0xAABBGGRR. */
-	obs_data_set_default_int(settings, "right_box", 0xFF29A6EB);
-	obs_data_set_default_int(settings, "right_ink", 0xFF000000);
-	obs_data_set_default_int(settings, "left_box", 0xFF000000);
-	obs_data_set_default_int(settings, "left_ink", 0xFFFFFFFF);
+	obs_data_set_default_int(settings, "right_box", 0xFFFFF2EC);
+	obs_data_set_default_int(settings, "right_ink", 0xFFFF6000);
+	obs_data_set_default_int(settings, "left_box", 0xFFFFF2EC);
+	obs_data_set_default_int(settings, "left_ink", 0xFFFF6000);
 	obs_data_set_default_int(settings, "font_weight", 900);
 	obs_data_set_default_string(settings, "font_file", "");
-	obs_data_set_default_int(settings, "text_scale", 100);
+	obs_data_set_default_int(settings, "text_scale", 85);
 	obs_data_set_default_int(settings, "duration_ms", 1800);
 	obs_data_set_default_int(settings, "softness", 55);
 	obs_data_set_default_int(settings, "pause_ms", 0);
 	obs_data_set_default_bool(settings, "glow_on", true);
-	obs_data_set_default_int(settings, "glow_color", 0xFF29A6EB);
+	obs_data_set_default_int(settings, "glow_color", 0xFFFFF2EC);
 	obs_data_set_default_bool(settings, "impact_on", true);
 	obs_data_set_default_bool(settings, "shadow_on", true);
 	obs_data_set_default_bool(settings, "sound_on", true);

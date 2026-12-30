@@ -1332,11 +1332,12 @@ uint32_t height(void *)
 
 void defaults(obs_data_t *settings)
 {
-	obs_data_set_default_string(settings, "headline", "سلام، کسب‌وکار شما برای ما مهمه");
+	obs_data_set_default_string(settings, "headline", "سلام، درخدمت شما هستیم");
 	obs_data_set_default_string(settings, "line",
 				    "فروشگاهی می‌سازیم که خرید ازش راحت باشه");
 	obs_data_set_default_string(settings, "button", "برای مشاوره پیام بدید");
-	obs_data_set_default_string(settings, "reply", "طراحی سایت فروشگاهی می‌خوام 👋");
+	obs_data_set_default_string(settings, "reply",
+				    "مشاوره طراحی سایت فروشگاهی می‌خوام 👋");
 	obs_data_set_default_string(settings, "handle", "مهندسین سایت");
 	obs_data_set_default_string(settings, "avatar", "");
 	obs_data_set_default_string(settings, "cta", "برای مشاوره دایرکت بدید");
