@@ -41,6 +41,8 @@ constexpr ObsAction kObsActions[] = {
 	{"zoominator_split_overlay.play", "Split.Play", Qt::Key_4},
 	{"zoominator_split_overlay.hold", "Split.Hold", Qt::Key_5},
 	{"zoominator_outro.toggle", "Outro.Toggle", Qt::Key_6},
+	{"zoominator_cam_stage.toggle", "Stage.Toggle", Qt::Key_0},
+	{"zoominator_cam_stage.window", "Stage.Window", Qt::Key_E},
 };
 
 /* The keys OBS can be given from this tab. */
