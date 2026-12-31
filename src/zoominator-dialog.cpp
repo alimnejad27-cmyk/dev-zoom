@@ -1,3 +1,4 @@
+#include "zoominator-phone.hpp"
 #include "zoominator-dialog.hpp"
 #include "zoominator-controller.hpp"
 #include "flow-layout.hpp"
@@ -2319,7 +2320,56 @@ void ZoominatorDialog::buildOutputScreenSection(QWidget *page, QVBoxLayout *lay)
 		const bool ok = ZoominatorController::instance().openOutputProjector();
 		lblOutputScreenStatus->setText(T(ok ? "Dialog.OutputScreenOpened" : "Dialog.OutputScreenNotConnected"));
 	});
+	buildPhoneCamRows(page, lay);
 	lay->addSpacing(10);
+}
+
+/* The DroidCam rows of the Phone section. */
+void ZoominatorDialog::buildPhoneCamRows(QWidget *page, QVBoxLayout *lay)
+{
+	lay->addSpacing(8);
+	auto *status = new QLabel(page);
+	status->setWordWrap(true);
+	lay->addWidget(status);
+
+	auto *btnReconnect = new QPushButton(T("Dialog.PhoneReconnect"), page);
+	auto *btnSettings = new QPushButton(T("Dialog.PhoneSettings"), page);
+	auto *row = new QHBoxLayout;
+	row->addWidget(btnReconnect);
+	row->addWidget(btnSettings);
+	row->addStretch(1);
+	lay->addLayout(row);
+
+	chkPhoneAuto = new QCheckBox(T("Dialog.PhoneAuto"), page);
+	lay->addWidget(chkPhoneAuto);
+
+	const auto refresh = [status, btnReconnect, btnSettings]() {
+		using zoominator_phone::State;
+		const State now = zoominator_phone::state();
+		status->setText(T(now == State::Missing   ? "Dialog.PhoneMissing"
+				  : now == State::Off     ? "Dialog.PhoneOff"
+				  : now == State::Waiting ? "Dialog.PhoneWaiting"
+							  : "Dialog.PhoneOn"));
+		btnReconnect->setEnabled(now != State::Missing);
+		btnSettings->setEnabled(now != State::Missing);
+	};
+	connect(btnReconnect, &QPushButton::clicked, this, [refresh]() {
+		zoominator_phone::reconnect();
+		refresh();
+	});
+	connect(btnSettings, &QPushButton::clicked, this, []() {
+		if (obs_source_t *source = zoominator_phone::findSource()) {
+			obs_frontend_open_source_properties(source);
+			obs_source_release(source);
+		}
+	});
+	auto *timer = new QTimer(page);
+	connect(timer, &QTimer::timeout, page, [page, refresh]() {
+		if (page->isVisible())
+			refresh();
+	});
+	timer->start(1000);
+	refresh();
 }
 
 void ZoominatorDialog::refreshLists()
@@ -2499,6 +2549,7 @@ void ZoominatorDialog::loadFromController()
 			w->setEnabled(c.cam.ringEnabled && c.cam.layoutEnabled);
 		chkDebug->setChecked(c.debug);
 		chkSubtitles->setChecked(c.subtitlesAfterRecording);
+		chkPhoneAuto->setChecked(c.phoneAutoConnect);
 		comboSubtitleModel->setCurrentIndex(c.subtitleModel);
 		spinSubtitleWords->setValue(c.subtitleWordsPerLine);
 		spinSubtitleChars->setValue(c.subtitleCharsPerLine);
@@ -2685,6 +2736,7 @@ void ZoominatorDialog::applyToController()
 		c.marker.color = (uint32_t)btnMarkerColor->property("markerRgba").toUInt();
 	c.debug = chkDebug->isChecked();
 	c.subtitlesAfterRecording = chkSubtitles->isChecked();
+	c.phoneAutoConnect = chkPhoneAuto->isChecked();
 	c.subtitleModel = comboSubtitleModel->currentIndex();
 	c.subtitleWordsPerLine = spinSubtitleWords->value();
 	c.subtitleCharsPerLine = spinSubtitleChars->value();

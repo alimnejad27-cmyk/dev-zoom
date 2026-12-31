@@ -72,6 +72,7 @@ private:
 	void buildCursorRingSection(QWidget *page, QVBoxLayout *lay);
 	void buildKeyDisplaySection(QWidget *page, QVBoxLayout *lay);
 	void buildOutputScreenSection(QWidget *page, QVBoxLayout *lay);
+	void buildPhoneCamRows(QWidget *page, QVBoxLayout *lay);
 	void buildGuideSection(QWidget *page, QVBoxLayout *lay);
 	void buildDeveloperSection(QWidget *page, QVBoxLayout *lay);
 	void buildPresetsTab();
@@ -88,6 +89,7 @@ private:
 	QComboBox *cmbSource = nullptr;
 	QComboBox *cmbOutputScreen = nullptr;
 	QLabel *lblOutputScreenStatus = nullptr;
+	QCheckBox *chkPhoneAuto = nullptr;
 	QComboBox *cmbMode = nullptr;
 	QKeySequenceEdit *editFollowToggleHotkey = nullptr;
 	QPushButton *btnClearFollowToggleHotkey = nullptr;

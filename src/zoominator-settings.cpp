@@ -113,6 +113,7 @@ constexpr double kNoMin = (double)std::numeric_limits<int>::min();
 constexpr double kNoMax = (double)std::numeric_limits<int>::max();
 
 constexpr ScalarSetting kScalarSettings[] = {
+	{"phone_auto_connect", FIELD(phoneAutoConnect), nullptr, nullptr, nullptr, 1, 0, 1},
 	{"subtitles_after_recording", FIELD(subtitlesAfterRecording), nullptr, nullptr, nullptr, 0, 0, 1},
 	{"subtitle_model", nullptr, FIELD(subtitleModel), nullptr, nullptr, 0, 0, 1},
 	{"subtitle_words_per_line", nullptr, FIELD(subtitleWordsPerLine), nullptr, nullptr, 5, 1, 20},

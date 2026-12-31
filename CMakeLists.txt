@@ -73,6 +73,8 @@ target_sources(
     src/title-source.cpp
     src/title-source.hpp
     src/paint-helpers.hpp
+    src/zoominator-phone.cpp
+    src/zoominator-phone.hpp
     src/cam-stage-source.cpp
     src/cam-stage-source.hpp
     src/outro-source.cpp
