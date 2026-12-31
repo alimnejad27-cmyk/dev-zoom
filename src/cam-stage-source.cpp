@@ -204,6 +204,9 @@ void show(Data *d)
 /* Shows the window in the webcam's place, or takes it away from wherever it is. */
 void toggleShown(Data *d)
 {
+	/* The small window belongs to the glass style; with another style only the large one can be opened. */
+	if (!config().on)
+		return;
 	if (isShown(d)) {
 		d->hidden = true;
 		const uint64_t now = os_gettime_ns();
@@ -217,11 +220,23 @@ void toggleShown(Data *d)
 		show(d);
 }
 
-/* With the glass style on, the window is there without pressing anything, unless it was hidden on purpose. */
+/* Large now, or on the way there or back. */
+bool isLarge(Data *d)
+{
+	const uint64_t now = os_gettime_ns();
+	const double time = seconds();
+	std::lock_guard<std::mutex> lock(d->mutex);
+	return d->shown.to > 0.5f && (d->full.to > 0.5f || d->full.at(now, time) > 0.0f);
+}
+
+/* With the glass style on, the window is there without pressing anything, unless it was hidden on purpose. With
+ * another style it is there only while it has been made large by hand. */
 void sync(Data *d)
 {
 	if (!config().on) {
-		reset(d);
+		/* This runs twice a second: it must not take a large window away. */
+		if (!isLarge(d))
+			reset(d);
 		return;
 	}
 	if (d->hidden)
