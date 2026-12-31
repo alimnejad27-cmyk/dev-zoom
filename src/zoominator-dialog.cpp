@@ -461,6 +461,7 @@ void ZoominatorDialog::buildUi()
 	buildLookTab();
 
 	buildRecordTab();
+	buildPhoneTab();
 	buildSubtitleTab();
 
 	buildReelsTab();
@@ -726,7 +727,6 @@ void ZoominatorDialog::buildStartTab()
 
 	buildTargetSection(page, lay);
 	buildTriggerSection(page, lay);
-	buildOutputScreenSection(page, lay);
 	lay->addStretch(1);
 	tabWidget->addTab(wrapScrollable(page), T("Dialog.Tab.Start"));
 }
@@ -788,6 +788,21 @@ void ZoominatorDialog::buildRecordTab()
 	buildDeveloperSection(page, lay);
 	lay->addStretch(1);
 	tabWidget->addTab(wrapScrollable(page), T("Dialog.Tab.Record"));
+}
+
+/* The phone's two jobs: webcam (DroidCam) and second screen. */
+void ZoominatorDialog::buildPhoneTab()
+{
+	auto *page = new QWidget;
+	auto *lay = new QVBoxLayout(page);
+	lay->setContentsMargins(20, 8, 20, 20);
+	lay->setSpacing(0);
+
+	addSection(lay, T("Dialog.Section.PhoneCam"));
+	buildPhoneCamRows(page, lay);
+	buildOutputScreenSection(page, lay);
+	lay->addStretch(1);
+	tabWidget->addTab(wrapScrollable(page), T("Dialog.Tab.Phone"));
 }
 
 void ZoominatorDialog::buildZoomSection(QWidget *page, QVBoxLayout *lay)
@@ -2320,14 +2335,12 @@ void ZoominatorDialog::buildOutputScreenSection(QWidget *page, QVBoxLayout *lay)
 		const bool ok = ZoominatorController::instance().openOutputProjector();
 		lblOutputScreenStatus->setText(T(ok ? "Dialog.OutputScreenOpened" : "Dialog.OutputScreenNotConnected"));
 	});
-	buildPhoneCamRows(page, lay);
 	lay->addSpacing(10);
 }
 
-/* The DroidCam rows of the Phone section. */
+/* The DroidCam rows of the Phone tab. */
 void ZoominatorDialog::buildPhoneCamRows(QWidget *page, QVBoxLayout *lay)
 {
-	lay->addSpacing(8);
 	auto *status = new QLabel(page);
 	status->setWordWrap(true);
 	lay->addWidget(status);
