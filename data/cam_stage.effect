@@ -1,0 +1,95 @@
+// Zoominator webcam window: the picture in a rounded glass window with a colored rim that turns, a soft colored
+// glow around it and a bent, lit edge inside. All lengths are pixels of the canvas. The output is premultiplied.
+
+uniform float4x4 ViewProj;
+uniform texture2d image;     // the webcam, premultiplied
+uniform float2 quad_size;    // the drawn quad: the window and the room for its glow
+uniform float2 window_size;
+uniform float2 uv_crop;      // share of the picture that covers the window
+uniform float2 uv_flip;      // 1 or -1 on each axis
+uniform float radius;        // of the corners
+uniform float rim;           // width of the colored edge
+uniform float glow;          // reach of the glow
+uniform float glow_strength;
+uniform float frame;         // 1 = the whole frame, 0 = the bare picture
+uniform float opacity;
+uniform float turn;          // where the colors are, in turns
+uniform float4 color_a;
+uniform float4 color_b;
+uniform float4 color_c;
+
+sampler_state tex_sampler {
+	Filter   = Linear;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
+struct VertData {
+	float4 pos : POSITION;
+	float2 uv  : TEXCOORD0;
+};
+
+VertData VSDefault(VertData vert_in)
+{
+	VertData vert_out;
+	vert_out.pos = mul(float4(vert_in.pos.xyz, 1.0), ViewProj);
+	vert_out.uv = vert_in.uv;
+	return vert_out;
+}
+
+// The three colors in a circle, "at" in turns.
+float3 wheel(float at)
+{
+	float x = frac(at) * 3.0;
+	float t = smoothstep(0.0, 1.0, frac(x));
+	if (x < 1.0)
+		return lerp(color_a.rgb, color_b.rgb, t);
+	if (x < 2.0)
+		return lerp(color_b.rgb, color_c.rgb, t);
+	return lerp(color_c.rgb, color_a.rgb, t);
+}
+
+float4 PSStage(VertData vert_in) : TARGET
+{
+	float2 p = vert_in.uv * quad_size - quad_size * 0.5;
+	float2 half_size = window_size * 0.5;
+	float2 q = abs(p) - half_size + radius;
+	float d = length(max(q, float2(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - radius; // <0 inside
+
+	// Around the center; the colors are stretched with the window so each side gets its share.
+	float angle = atan2(p.y / max(half_size.y, 1.0), p.x / max(half_size.x, 1.0)) * 0.1591549;
+	float3 hue = wheel(angle + turn);
+
+	// The edge of the glass pulls the picture inwards, like a thick rounded border.
+	float depth = max(rim * 5.0, 1.0);
+	float bend = saturate(1.0 + d / depth) * frame;
+	float2 at = p * (1.0 - 0.09 * bend * bend * bend);
+	float2 uv = at / window_size * uv_crop * uv_flip + float2(0.5, 0.5);
+	float3 picture = image.Sample(tex_sampler, uv).rgb;
+
+	// Colored light inside the edge and two soft highlights running round it.
+	float inner = bend * bend * bend;
+	picture += hue * inner * 0.55;
+	float spot = pow(saturate(0.5 + 0.5 * cos((angle - turn * 1.7) * 12.566371)), 12.0);
+	float line_in = saturate(1.0 - abs(d + rim * 0.5) / max(rim * 0.5, 0.5));
+	float3 edge = lerp(hue, float3(1.0, 1.0, 1.0), saturate(spot * 0.85 + 0.12));
+	float edge_amount = smoothstep(-rim - 1.0, -rim + 1.0, d) * frame;
+	float3 window_rgb = lerp(picture, edge, edge_amount * (0.55 + 0.45 * line_in));
+
+	float cover = saturate(0.5 - d);
+	float fall = exp(-max(d, 0.0) / max(glow * 0.34, 1.0)) * saturate(1.0 - max(d, 0.0) / max(glow, 1.0));
+	float light = fall * glow_strength * frame * (1.0 - cover);
+
+	float alpha = cover + light * 0.85;
+	float3 rgb = window_rgb * cover + hue * light;
+	return float4(rgb, alpha) * opacity;
+}
+
+technique Draw
+{
+	pass
+	{
+		vertex_shader = VSDefault(vert_in);
+		pixel_shader  = PSStage(vert_in);
+	}
+}

@@ -2,6 +2,8 @@
 
 #include <obs-module.h>
 
+#include <atomic>
+
 /* A video filter that turns a webcam source into a circle (or a rounded square) with a ring and a soft
  * glow around it. The controller attaches it to the chosen source while the
  * option is on and removes it again when it is turned off. */
@@ -22,6 +24,9 @@ struct Style {
 	bool rainbow = false;     /* ring and glow colour cycle round the colour wheel */
 	float rainbowSec = 10.0f; /* seconds for one full turn */
 };
+
+/* Set by the graphics thread while it draws the webcam somewhere else and wants the plain picture. */
+inline std::atomic<bool> bypass{false};
 
 /* Registers the filter type. Call once from obs_module_load. */
 void registerFilter();

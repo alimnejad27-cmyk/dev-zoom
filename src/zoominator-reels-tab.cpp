@@ -28,6 +28,7 @@ constexpr Item kItems[] = {
 	{"zoominator_split_overlay", "Split.OverlayName", "Reels.Split.About", "play"},
 	{"zoominator_titles", "Title.Name", "Reels.Titles.About", "next"},
 	{"zoominator_outro", "Outro.Name", "Reels.Outro.About", "toggle"},
+	{"zoominator_cam_stage", "Stage.Name", "Reels.Stage.About", "toggle"},
 };
 
 QString text(const char *key)

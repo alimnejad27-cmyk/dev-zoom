@@ -111,7 +111,7 @@ void destroyData(void *data)
 void videoRender(void *data, gs_effect_t *)
 {
 	auto *d = static_cast<RingData *>(data);
-	if (!d || !d->effect) {
+	if (!d || !d->effect || bypass) {
 		obs_source_skip_video_filter(d ? d->context : nullptr);
 		return;
 	}

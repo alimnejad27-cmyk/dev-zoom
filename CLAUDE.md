@@ -21,6 +21,8 @@ first for threads, files and where things go.
   colored lights or heavy rounded pill buttons.
 - Sound effects follow the same rule: short, dry, natural sounds (a soft whoosh, a muted thud). No dings, chimes,
   bells, sparkles or synthetic ringing tones. He judges them by ear: send him the file to listen to.
+- One exception, asked for by him: the webcam window (`cam-stage-source`) has a liquid glass look with a colored rim and
+  glow. It does not change the rule for anything else.
 - When a design copies a known app (the outro is Instagram Direct), follow that app's own flat look.
 
 ## Workflow

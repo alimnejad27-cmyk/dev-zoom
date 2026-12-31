@@ -266,7 +266,8 @@ inline bool is_top_overlay(obs_sceneitem_t *item)
 		return true;
 	return id && (strcmp(id, "zoominator_cursorfx") == 0 || strcmp(id, "zoominator_keys") == 0 ||
 		      strcmp(id, "zoominator_guide") == 0 || strcmp(id, "zoominator_split_overlay") == 0 ||
-		      strcmp(id, "zoominator_titles") == 0 || strcmp(id, "zoominator_outro") == 0);
+		      strcmp(id, "zoominator_titles") == 0 || strcmp(id, "zoominator_outro") == 0 ||
+		      strcmp(id, "zoominator_cam_stage") == 0);
 }
 
 /* Raises a plugin layer only when something else covers it, so the layers never push each other around

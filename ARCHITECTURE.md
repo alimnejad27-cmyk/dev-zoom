@@ -47,6 +47,7 @@ over several files so each can be read on its own.
 | `zoominator-subtitles.cpp/.hpp` | Subtitles after a recording: runs `tools/stt` (Rust, built by `cmake/stt.cmake` from a pinned tinyasr engine and Persian model; only with `-DBUNDLE_SUBTITLES=ON`, off by default), edit window, `.srt` |
 | `zoominator-quick-titles.cpp` | Small window, opened by a hotkey, for writing the feature titles |
 | `outro-source.cpp/.hpp`, `data/outro.effect` | Outro: closing shot started by a hotkey; comes over the scene (behind the scene's Split Overlay, asked through its `cover` proc, or from the bottom) and draws a direct-message chat, with the webcam (or, without a picture from it, the page picture) rendered into circles (the scene item is not moved). Plays the chat sounds (`data/sounds/chat_*.wav`, channels 51 to 53). `zoominator_outro::active` pauses the layer ordering and the webcam layout |
+| `cam-stage-source.cpp/.hpp`, `data/cam_stage.effect` | Webcam window: a glass window with a turning colored rim over the webcam's own place; a hotkey grows it to the whole canvas and back. Reads the webcam item's transform, never moves it; draws the picture without the camera ring (`zoominator_camring::bypass`) |
 | `zoominator-input.cpp` | Global keyboard/mouse hooks (per platform) and install/uninstall |
 | `zoominator-triggers.cpp` | What a trigger does: start/stop zoom, automatic mode, pause, follow toggle |
 | `zoominator-hotkeys.cpp` | Key sequences -> virtual keys; builds trigger state from settings |
