@@ -242,7 +242,7 @@ void ZoominatorController::frontendEventCallback(enum obs_frontend_event event, 
 	if (event == OBS_FRONTEND_EVENT_FINISHED_LOADING) {
 		QTimer::singleShot(0, ctl, [ctl]() { ctl->installRecordButtonFilter(); });
 		ctl->obsFinishedLoading = true;
-		QTimer::singleShot(0, ctl, []() { zoominator_phone::watchAtStart(); });
+		QTimer::singleShot(0, ctl, []() { zoominator_phone::connectAtStart(); });
 		/* Give the second screen (for example a phone used as a monitor) a moment to appear first. */
 		if (!ctl->projectorScreenKey.isEmpty())
 			QTimer::singleShot(2000, ctl, [ctl]() {
