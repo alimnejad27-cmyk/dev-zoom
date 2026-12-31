@@ -2348,6 +2348,7 @@ void ZoominatorDialog::buildPhoneCamRows(QWidget *page, QVBoxLayout *lay)
 	auto *btnReconnect = new QPushButton(T("Dialog.PhoneReconnect"), page);
 	auto *btnSettings = new QPushButton(T("Dialog.PhoneSettings"), page);
 	auto *row = new QHBoxLayout;
+	row->setSpacing(12);
 	row->addWidget(btnReconnect);
 	row->addWidget(btnSettings);
 	row->addStretch(1);
