@@ -28,6 +28,10 @@ struct Style {
 /* Set by the graphics thread while it draws the webcam somewhere else and wants the plain picture. */
 inline std::atomic<bool> bypass{false};
 
+/* Until this time (os_gettime_ns) the webcam is being shown large elsewhere, so it is not drawn in its own place.
+ * It runs out by itself, so the webcam comes back even if whoever set it stops drawing. */
+inline std::atomic<uint64_t> liftedUntil{0};
+
 /* Registers the filter type. Call once from obs_module_load. */
 void registerFilter();
 

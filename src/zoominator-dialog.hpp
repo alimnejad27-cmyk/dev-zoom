@@ -66,6 +66,7 @@ private:
 	void buildCursorHaloSection(QWidget *page, QVBoxLayout *lay);
 	void buildFrameSection(QWidget *page, QVBoxLayout *lay);
 	void buildCamRingSection(QWidget *page, QVBoxLayout *lay);
+	void buildCamGlassRows(QWidget *page, QVBoxLayout *lay);
 	void buildFocusSection(QWidget *page, QVBoxLayout *lay);
 	void buildCountdownSection(QWidget *page, QVBoxLayout *lay);
 	void buildStatusHudSection(QWidget *page, QVBoxLayout *lay);
@@ -158,7 +159,11 @@ private:
 	QPushButton *btnFrameColor = nullptr;
 	QPushButton *btnFrameBg = nullptr;
 	QPushButton *btnFrameBg2 = nullptr;
-	QCheckBox *chkCamRing = nullptr;
+	QComboBox *cmbCamStyle = nullptr; /* 0 none, 1 ring, 2 glass window */
+	QPushButton *btnGlassColor[3] = {};
+	QSpinBox *spGlassRim = nullptr, *spGlassGlow = nullptr, *spGlassGlowPct = nullptr, *spGlassCorner = nullptr;
+	QSpinBox *spGlassSwing = nullptr, *spGlassMs = nullptr;
+	QSpinBox *spFullW = nullptr, *spFullH = nullptr, *spFullY = nullptr;
 	QComboBox *cmbCamSource = nullptr;
 	QPushButton *btnCamColor = nullptr;
 	QCheckBox *chkCamShadow = nullptr;
