@@ -492,6 +492,8 @@ void ZoominatorController::ensureTicking(bool on)
 	} else {
 		if (tickTimer.isActive())
 			tickTimer.stop();
+		/* The graphics tick places the ring; with the engine stopped nobody would take it away. */
+		zoominator_cursorfx::setCursor(false, 0.0, 0.0, 1.0);
 	}
 }
 
@@ -792,14 +794,8 @@ void ZoominatorController::onTick()
 		double focusX = 0.0, focusY = 0.0;
 		int focusOpacity = 0;
 		bool focusFresh = false;
-		bool cursorVisible = false;
-		double cursorX = 0.0, cursorY = 0.0, cursorZ = 1.0;
 		{
 			std::lock_guard<std::mutex> lock(inputMutex);
-			cursorVisible = pendingCursorVisible;
-			cursorX = pendingCursorX;
-			cursorY = pendingCursorY;
-			cursorZ = pendingCursorZ;
 			markerVisible = pendingMarkerVisible;
 			markerX = pendingMarkerX;
 			markerY = pendingMarkerY;
@@ -814,13 +810,6 @@ void ZoominatorController::onTick()
 		 * zooming and only its radius eases; otherwise it fades with the zoom. */
 		applyTiltToIdlePoint(focusX, focusY);
 		applyTiltToIdlePoint(markerX, markerY);
-		applyTiltToIdlePoint(cursorX, cursorY);
-		{
-			/* At 1x (sideways follow) the ring obeys "also when not zoomed". */
-			const bool ringZoomed = zoomedView() || animT > 0.001;
-			zoominator_cursorfx::setCursor(cursorVisible && (cursorRing.idle || ringZoomed), cursorX,
-						       cursorY, std::max(1.0, cursorZ));
-		}
 		const bool keepIdle = focus.showWhenNotZoomed && wantsDim();
 		if (wantsDim() && focusVisible && (focusOpacity > 0 || keepIdle)) {
 			updateFocus(sc, focusX, focusY, keepIdle ? 255 : focusOpacity, false, focusOpacity);
@@ -974,7 +963,6 @@ void ZoominatorController::finishZoomOnMainThread()
 		pendingFocusVisible = false;
 		pendingFocusFresh = false;
 		pendingFocusOpacity = 0;
-		pendingCursorVisible = false;
 	}
 	zoominator_dimmask::clearAim();
 
