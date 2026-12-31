@@ -579,10 +579,6 @@ private:
 	double pendingFocusX = 0.0;
 	double pendingFocusY = 0.0;
 	int pendingFocusOpacity = 0;
-	bool pendingCursorVisible = false; /* cursor ring: published by the graphics thread, applied by onTick */
-	double pendingCursorX = 0.0;
-	double pendingCursorY = 0.0;
-	double pendingCursorZ = 1.0;
 	double pendingMarkerX = 0.0;
 	double pendingMarkerY = 0.0;
 	bool tickCallbackAdded = false;

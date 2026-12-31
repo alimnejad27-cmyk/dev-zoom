@@ -398,10 +398,14 @@ void ZoominatorController::publishOverlayPlacement(const ViewTransform &tf, cons
 	} else {
 		zoominator_dimmask::clearAim();
 	}
-	pendingCursorVisible = cursorRing.enabled && cursor.mapped && cursor.inside;
-	pendingCursorZ = tf.z;
-	pendingCursorX = canvasX(cursor.x);
-	pendingCursorY = canvasY(cursor.y);
+	/* The ring is handed over here rather than on the next timer tick, so it is drawn in this frame and does not
+	 * trail the pointer. At 1x (sideways follow) it obeys "also when not zoomed". */
+	double ringX = canvasX(cursor.x), ringY = canvasY(cursor.y);
+	applyTiltToIdlePoint(ringX, ringY);
+	const bool ringZoomed = zoomedView() || animT > 0.001;
+	zoominator_cursorfx::setCursor(cursorRing.enabled && cursor.mapped && cursor.inside &&
+					       (cursorRing.idle || ringZoomed),
+				       ringX, ringY, std::max(1.0, (double)tf.z));
 }
 
 void ZoominatorController::applyZoomToScene(double t)
