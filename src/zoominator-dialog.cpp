@@ -801,10 +801,10 @@ void ZoominatorDialog::buildPhoneTab()
 	lay->setContentsMargins(20, 8, 20, 20);
 	lay->setSpacing(0);
 
-	buildCamRingSection(page, lay);
 	addSection(lay, T("Dialog.Section.PhoneCam"));
 	buildPhoneCamRows(page, lay);
 	buildOutputScreenSection(page, lay);
+	buildCamRingSection(page, lay);
 	lay->addStretch(1);
 	tabWidget->addTab(wrapScrollable(page), T("Dialog.Tab.Phone"));
 }
