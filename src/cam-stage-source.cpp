@@ -43,19 +43,28 @@ struct Slide {
 	}
 };
 
-struct Look {
-	float colorA[4] = {}, colorB[4] = {}, colorC[4] = {};
-	float rim = 9.0f, glow = 70.0f, glowStrength = 0.8f, corner = 0.55f, swing = 8.0f;
-	double seconds = 0.7;
-};
+std::mutex g_mutex; /* guards g_config */
+Config g_config;
+
+Config config()
+{
+	std::lock_guard<std::mutex> lock(g_mutex);
+	return g_config;
+}
+
+double seconds()
+{
+	return (double)config().durationMs / 1000.0;
+}
 
 struct Data {
 	obs_source_t *context = nullptr;
 	gs_effect_t *effect = nullptr;
 	gs_texrender_t *shot = nullptr; /* graphics thread only */
 
-	std::mutex mutex; /* guards everything below */
-	Look look;
+	bool hidden = false; /* taken away with the hotkey; UI thread */
+
+	std::mutex mutex;               /* guards everything below */
 	obs_sceneitem_t *cam = nullptr; /* the webcam's item in the current scene, held */
 	Slide full;                     /* 0 = the window, 1 = the whole canvas */
 	Slide shown;                    /* 0 = gone */
@@ -115,8 +124,8 @@ void raise(obs_scene_t *scene, obs_sceneitem_t *self)
 	}
 }
 
-/* Finds the webcam in the current scene and brings the window to the front. False when either is missing. */
-bool attach(Data *d)
+/* Finds the webcam in the current scene and holds its item. False when the window or the webcam is not in it. */
+bool attach(Data *d, bool toFront, bool warn)
 {
 	const QString name = ZoominatorController::instance().cam.sourceName;
 	obs_source_t *camSource = name.isEmpty() ? nullptr : obs_get_source_by_name(name.toUtf8().constData());
@@ -134,8 +143,9 @@ bool attach(Data *d)
 			d->cam = cam;
 		}
 		obs_sceneitem_release(previous);
-		raise(scene, self);
-	} else if (self) {
+		if (toFront)
+			raise(scene, self);
+	} else if (self && warn) {
 		obs_log(LOG_WARNING, "[Zoominator] webcam window: choose a webcam in Zoominator that is in this scene");
 	}
 	obs_source_release(sceneSource);
@@ -156,45 +166,89 @@ void reset(Data *d)
 	obs_sceneitem_release(cam);
 }
 
-/* The whole canvas and back; from nothing, the webcam grows out of its own place. */
+/* The large window and back; from nothing, the webcam grows out of its own place. */
 void toggleFull(Data *d)
 {
-	if (!attach(d))
+	if (!attach(d, true, true))
 		return;
+	d->hidden = false;
 	const uint64_t now = os_gettime_ns();
+	const double time = seconds();
 	std::lock_guard<std::mutex> lock(d->mutex);
-	const double seconds = d->look.seconds;
 	const bool there = d->shown.to > 0.5f;
-	const bool full = there && d->full.to > 0.5f;
 	if (!there) {
-		d->shown.go(1.0f, now, seconds * 0.4);
+		d->shown.go(1.0f, now, time * 0.4);
 		d->full.from = 0.0f;
 		d->full.to = 1.0f;
 		d->full.start = now;
 		return;
 	}
-	d->full.go(full ? 0.0f : 1.0f, now, seconds);
+	d->full.go(d->full.to > 0.5f ? 0.0f : 1.0f, now, time);
+}
+
+bool isShown(Data *d)
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	return d->shown.to > 0.5f;
+}
+
+void show(Data *d)
+{
+	const uint64_t now = os_gettime_ns();
+	const double time = seconds() * 0.6;
+	std::lock_guard<std::mutex> lock(d->mutex);
+	d->full = {};
+	d->shown.go(1.0f, now, time);
 }
 
 /* Shows the window in the webcam's place, or takes it away from wherever it is. */
 void toggleShown(Data *d)
 {
-	bool there = false;
-	{
+	if (isShown(d)) {
+		d->hidden = true;
+		const uint64_t now = os_gettime_ns();
+		const double time = seconds() * 0.6;
 		std::lock_guard<std::mutex> lock(d->mutex);
-		there = d->shown.to > 0.5f;
-	}
-	if (!there && !attach(d))
-		return;
-	const uint64_t now = os_gettime_ns();
-	std::lock_guard<std::mutex> lock(d->mutex);
-	const double seconds = d->look.seconds * 0.6;
-	if (there) {
-		d->shown.go(0.0f, now, seconds);
+		d->shown.go(0.0f, now, time);
 		return;
 	}
-	d->full = {};
-	d->shown.go(1.0f, now, seconds);
+	d->hidden = false;
+	if (attach(d, true, true))
+		show(d);
+}
+
+/* With the glass style on, the window is there without pressing anything, unless it was hidden on purpose. */
+void sync(Data *d)
+{
+	if (!config().on) {
+		reset(d);
+		return;
+	}
+	if (d->hidden)
+		return;
+	const bool was = isShown(d);
+	if (attach(d, !was, false) && !was)
+		show(d);
+}
+
+/* Runs "change" on the first webcam window there is. */
+void withSource(void (*change)(Data *))
+{
+	obs_source_t *found = nullptr;
+	obs_enum_sources(
+		[](void *param, obs_source_t *source) {
+			const char *id = obs_source_get_id(source);
+			if (!id || strcmp(id, kId) != 0)
+				return true;
+			*static_cast<obs_source_t **>(param) = obs_source_get_ref(source);
+			return false;
+		},
+		&found);
+	if (found) {
+		if (auto *d = static_cast<Data *>(obs_obj_get_data(found)))
+			change(d);
+		obs_source_release(found);
+	}
 }
 
 /* Hotkeys arrive on their own thread; the work happens on the UI thread. */
@@ -232,16 +286,6 @@ void frontendEvent(enum obs_frontend_event event, void *data)
 }
 
 /* ---- Drawing (graphics thread) ---- */
-
-void setColor(float out[4], long long value)
-{
-	vec4 color;
-	vec4_from_rgba_srgb(&color, (uint32_t)value);
-	out[0] = color.x;
-	out[1] = color.y;
-	out[2] = color.z;
-	out[3] = 1.0f;
-}
 
 void setParam(gs_effect_t *effect, const char *name, float value)
 {
@@ -296,15 +340,15 @@ void render(void *data, gs_effect_t *)
 	if (!obs_get_video_info(&ovi))
 		return;
 
-	Look look;
+	const Config look = config();
+	const double time = (double)look.durationMs / 1000.0;
 	obs_sceneitem_t *item = nullptr;
 	float full = 0.0f, shown = 0.0f;
 	const uint64_t now = os_gettime_ns();
 	{
 		std::lock_guard<std::mutex> lock(d->mutex);
-		look = d->look;
-		full = eased(d->full.at(now, look.seconds));
-		shown = eased(d->shown.at(now, look.seconds * (d->shown.to > 0.5f && d->full.to > 0.5f ? 0.4 : 0.6)));
+		full = eased(d->full.at(now, time));
+		shown = eased(d->shown.at(now, time * (d->shown.to > 0.5f && d->full.to > 0.5f ? 0.4 : 0.6)));
 		if (shown > 0.0f && d->cam) {
 			item = d->cam;
 			obs_sceneitem_addref(item);
@@ -327,39 +371,40 @@ void render(void *data, gs_effect_t *)
 	obs_source_release(cam);
 	if (!picture)
 		return;
+	/* Away from its place, the webcam would be on screen twice. */
+	if (full > 0.0f)
+		zoominator_camring::liftedUntil = now + 200000000;
 
 	float winW = std::hypot(box.x.x, box.x.y);
 	float winH = std::hypot(box.y.x, box.y.y);
 	const float winX = box.t.x + (box.x.x + box.y.x) / 2.0f;
 	const float winY = box.t.y + (box.x.y + box.y.y) / 2.0f;
-	/* The ring turns the webcam into a circle in the middle of its item: the window is that square. */
-	if (ZoominatorController::instance().cam.ringEnabled)
-		winW = winH = std::min(winW, winH);
-	else {
-		/* Grown until the rounded corners cover the square corners of the webcam under the window. */
-		const float lost = (1.0f - std::sqrt(0.5f)) * look.corner;
-		const float pad = lost * std::min(winW, winH) / 2.0f / (1.0f - lost) + 1.0f;
-		winW += 2.0f * pad;
-		winH += 2.0f * pad;
-	}
+	/* The webcam is cut to a square in the middle of its item (cam-ring-filter): the window is that square. */
+	winW = winH = std::min(winW, winH);
 
 	const float cw = (float)ovi.base_width;
 	const float ch = (float)ovi.base_height;
 	const auto mix = [full](float from, float to) {
 		return from + (to - from) * full;
 	};
+	/* The large window: its share of the canvas, kept inside it. */
+	const float bigW = cw * (float)look.fullW / 100.0f;
+	const float bigH = ch * (float)look.fullH / 100.0f;
+	const float bigY = std::clamp(ch * (float)look.fullY / 100.0f, bigH / 2.0f, ch - bigH / 2.0f);
+	const bool fills = look.fullW >= 100 && look.fullH >= 100;
 	const float grow = 0.85f + 0.15f * shown;
-	const float w = mix(winW, cw) * grow;
-	const float h = mix(winH, ch) * grow;
+	const float w = mix(winW, bigW) * grow;
+	const float h = mix(winH, bigH) * grow;
 	const float x = mix(winX, cw / 2.0f);
-	const float y = mix(winY, ch / 2.0f);
+	const float y = mix(winY, bigY);
+	const float corner = (float)look.corner / 100.0f * std::min(winW, winH) / 2.0f;
 	const float unit = (float)std::min(ovi.base_width, ovi.base_height) / 1080.0f;
-	/* The frame fades as the window reaches the edges of the canvas. */
-	const float frame = 1.0f - std::clamp((full - 0.75f) / 0.25f, 0.0f, 1.0f);
-	const float glow = look.glow * unit;
+	/* A window that fills the canvas loses its frame and corners on the way there. */
+	const float frame = fills ? 1.0f - std::clamp((full - 0.75f) / 0.25f, 0.0f, 1.0f) : 1.0f;
+	const float glow = (float)look.glow * unit;
 	const float margin = glow + 2.0f;
 	/* A swing on the way, and a small one as the window appears. */
-	const float degrees = look.swing * (std::sin(kPi * full) - (1.0f - shown));
+	const float degrees = (float)look.swing * (std::sin(kPi * full) - (1.0f - shown));
 	if (w < 1.0f || h < 1.0f)
 		return;
 
@@ -372,18 +417,21 @@ void render(void *data, gs_effect_t *)
 	setPair(d->effect, "window_size", w, h);
 	setPair(d->effect, "uv_crop", w / ((float)pw * cover), h / ((float)ph * cover));
 	setPair(d->effect, "uv_flip", scale.x < 0.0f ? -1.0f : 1.0f, scale.y < 0.0f ? -1.0f : 1.0f);
-	setParam(d->effect, "radius", look.corner * std::min(w, h) / 2.0f * (1.0f - full));
-	setParam(d->effect, "rim", look.rim * unit);
+	setParam(d->effect, "radius", fills ? corner * (1.0f - full) : corner);
+	setParam(d->effect, "rim", (float)look.rim * unit);
 	setParam(d->effect, "glow", glow);
-	setParam(d->effect, "glow_strength", look.glowStrength);
+	setParam(d->effect, "glow_strength", (float)look.glowPct / 100.0f);
 	setParam(d->effect, "frame", frame);
 	setParam(d->effect, "opacity", shown);
 	setParam(d->effect, "turn", (float)std::fmod((double)now / 1.0e9 * kTurnsPerSecond, 1.0));
-	const float *colors[] = {look.colorA, look.colorB, look.colorC};
+	const uint32_t colors[] = {look.colorA, look.colorB, look.colorC};
 	const char *names[] = {"color_a", "color_b", "color_c"};
 	for (int i = 0; i < 3; ++i) {
+		/* libobs reads 0xAABBGGRR. */
+		const uint32_t argb = colors[i];
 		vec4 color;
-		vec4_set(&color, colors[i][0], colors[i][1], colors[i][2], colors[i][3]);
+		vec4_from_rgba_srgb(&color,
+				    0xFF000000 | (argb & 0x0000FF00) | ((argb >> 16) & 0xFF) | ((argb & 0xFF) << 16));
 		gs_effect_set_vec4(gs_effect_get_param_by_name(d->effect, names[i]), &color);
 	}
 
@@ -410,56 +458,16 @@ const char *getName(void *)
 	return obs_module_text("Stage.Name");
 }
 
-void update(void *data, obs_data_t *settings)
-{
-	auto *d = static_cast<Data *>(data);
-	Look look;
-	setColor(look.colorA, obs_data_get_int(settings, "color_a"));
-	setColor(look.colorB, obs_data_get_int(settings, "color_b"));
-	setColor(look.colorC, obs_data_get_int(settings, "color_c"));
-	look.rim = (float)obs_data_get_int(settings, "rim");
-	look.glow = (float)obs_data_get_int(settings, "glow");
-	look.glowStrength = (float)obs_data_get_int(settings, "glow_strength") / 100.0f;
-	look.corner = (float)obs_data_get_int(settings, "corner") / 100.0f;
-	look.swing = (float)obs_data_get_int(settings, "swing");
-	look.seconds = (double)obs_data_get_int(settings, "duration_ms") / 1000.0;
-	std::lock_guard<std::mutex> lock(d->mutex);
-	d->look = look;
-}
-
-void defaults(obs_data_t *settings)
-{
-	/* Colors are stored as 0xAABBGGRR. */
-	obs_data_set_default_int(settings, "color_a", 0xFFFF4D7C);
-	obs_data_set_default_int(settings, "color_b", 0xFFE6E02E);
-	obs_data_set_default_int(settings, "color_c", 0xFFB04DFF);
-	obs_data_set_default_int(settings, "rim", 10);
-	obs_data_set_default_int(settings, "glow", 70);
-	obs_data_set_default_int(settings, "glow_strength", 80);
-	obs_data_set_default_int(settings, "corner", 55);
-	obs_data_set_default_int(settings, "swing", 8);
-	obs_data_set_default_int(settings, "duration_ms", 700);
-}
-
 obs_properties_t *properties(void *data)
 {
 	obs_properties_t *props = obs_properties_create();
 	obs_properties_add_button2(props, "toggle", obs_module_text("Stage.Toggle"), clicked<toggleFull>, data);
 	obs_properties_add_button2(props, "window", obs_module_text("Stage.Window"), clicked<toggleShown>, data);
-	obs_properties_add_color(props, "color_a", obs_module_text("Stage.ColorA"));
-	obs_properties_add_color(props, "color_b", obs_module_text("Stage.ColorB"));
-	obs_properties_add_color(props, "color_c", obs_module_text("Stage.ColorC"));
-	obs_properties_add_int_slider(props, "rim", obs_module_text("Stage.Rim"), 0, 30, 1);
-	obs_properties_add_int_slider(props, "glow", obs_module_text("Stage.Glow"), 0, 160, 1);
-	obs_properties_add_int_slider(props, "glow_strength", obs_module_text("Stage.GlowStrength"), 0, 100, 1);
-	obs_properties_add_int_slider(props, "corner", obs_module_text("Stage.Corner"), 0, 100, 1);
-	obs_properties_add_int_slider(props, "swing", obs_module_text("Stage.Swing"), 0, 25, 1);
-	obs_properties_add_int_slider(props, "duration_ms", obs_module_text("Stage.Duration"), 200, 2000, 50);
 	obs_properties_add_text(props, "hint", obs_module_text("Stage.Hint"), OBS_TEXT_INFO);
 	return props;
 }
 
-void *create(obs_data_t *settings, obs_source_t *source)
+void *create(obs_data_t *, obs_source_t *source)
 {
 	char *path = obs_module_file("cam_stage.effect");
 	if (!path) {
@@ -487,7 +495,6 @@ void *create(obs_data_t *settings, obs_source_t *source)
 	d->hideKey = obs_hotkey_register_source(source, "zoominator_cam_stage.window", obs_module_text("Stage.Window"),
 						hotkey<toggleShown>, d);
 	obs_frontend_add_event_callback(frontendEvent, d);
-	update(d, settings);
 	return d;
 }
 
@@ -523,6 +530,20 @@ uint32_t height(void *)
 
 } // namespace
 
+void configure(const Config &next)
+{
+	{
+		std::lock_guard<std::mutex> lock(g_mutex);
+		g_config = next;
+	}
+	withSource(sync);
+}
+
+void playFull()
+{
+	withSource(toggleFull);
+}
+
 void registerSource()
 {
 	obs_source_info info = {};
@@ -532,8 +553,6 @@ void registerSource()
 	info.get_name = getName;
 	info.create = create;
 	info.destroy = destroy;
-	info.update = update;
-	info.get_defaults = defaults;
 	info.get_properties = properties;
 	info.video_render = render;
 	info.get_width = width;

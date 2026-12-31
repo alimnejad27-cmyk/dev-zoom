@@ -199,7 +199,13 @@ public:
 	/* Webcam ring: turns the chosen source (a phone camera, a webcam) into a circle with a ring and glow, and
 	 * scales it with the zoom. */
 	struct CamSettings {
+		/* Frame style: none (both false), ring (ringEnabled), glass window (both). Either frame cuts the picture to
+		 * the square shape and allows placing it by numbers. */
 		bool ringEnabled = false;
+		bool glass = false;
+		uint32_t glassColorA = 0xFF7C4DFF, glassColorB = 0xFF2EE0E6, glassColorC = 0xFFFF4DB0;
+		int glassRim = 10, glassGlow = 70, glassGlowPct = 80, glassCorner = 55, glassSwing = 8, glassMs = 700;
+		int fullW = 90, fullH = 60, fullY = 50;
 		QString sourceName;
 		uint32_t ringColor = 0xFF2EA8DC;
 		int ringPx = 6;

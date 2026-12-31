@@ -116,6 +116,9 @@ void videoRender(void *data, gs_effect_t *)
 		return;
 	}
 
+	if (os_gettime_ns() < liftedUntil)
+		return;
+
 	obs_source_t *target = obs_filter_get_target(d->context);
 	const uint32_t w = target ? obs_source_get_base_width(target) : 0;
 	const uint32_t h = target ? obs_source_get_base_height(target) : 0;

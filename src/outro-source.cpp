@@ -829,7 +829,7 @@ void show(Data *d)
 		 * ring and glow; only the picture inside them goes into the outro's circle. */
 		float share = 1.0f;
 		const auto &ring = ZoominatorController::instance().cam;
-		if (camSource && ring.ringEnabled && name == ring.sourceName) {
+		if (camSource && ring.ringEnabled && !ring.glass && name == ring.sourceName) {
 			const float half = 0.5f * std::min((float)obs_source_get_width(camSource),
 							   (float)obs_source_get_height(camSource));
 			const float pad = std::min((float)(ring.ringPx + ring.glowPx), half * 0.6f);

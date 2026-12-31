@@ -5,6 +5,7 @@
 
 #include "zoominator-internal.hpp"
 #include "cam-ring-filter.hpp"
+#include "cam-stage-source.hpp"
 
 /* Main thread. Keeps the filter attached to the chosen source and its look in
  * sync with the settings. Cheap when nothing changed, so it runs on a timer. */
@@ -53,11 +54,37 @@ void ZoominatorController::refreshCamRing()
 		st.shadowAlpha = (float)std::clamp(cam.shadowPct, 0, 100) / 100.0f;
 		st.rainbow = cam.rainbow;
 		st.rainbowSec = (float)std::clamp(cam.rainbowSec, 2, 120);
+		if (cam.glass) {
+			/* The window draws the frame: here the picture is only cut to the same shape, so nothing of the
+			 * webcam shows around it. */
+			st.ringColor[3] = 0.0f;
+			st.ringPx = 0.0f;
+			st.glowPx = 0.0f;
+			st.shadow = false;
+			st.rainbow = false;
+			st.corner = (float)std::clamp(cam.glassCorner, 0, 100) / 100.0f;
+		}
 		zoominator_camring::setStyle(camRt.filter, st);
 	}
 
 	if (src)
 		obs_source_release(src);
+
+	zoominator_stage::Config glass;
+	glass.on = cam.glass && wanted;
+	glass.colorA = cam.glassColorA;
+	glass.colorB = cam.glassColorB;
+	glass.colorC = cam.glassColorC;
+	glass.rim = cam.glassRim;
+	glass.glow = cam.glassGlow;
+	glass.glowPct = cam.glassGlowPct;
+	glass.corner = cam.glassCorner;
+	glass.swing = cam.glassSwing;
+	glass.durationMs = cam.glassMs;
+	glass.fullW = cam.fullW;
+	glass.fullH = cam.fullH;
+	glass.fullY = cam.fullY;
+	zoominator_stage::configure(glass);
 
 	/* Resting place of a webcam placed by numbers. While a zoom runs, the zoom
 	 * tick drives it instead. */
