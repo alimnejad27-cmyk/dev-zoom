@@ -53,6 +53,7 @@ private:
 	void buildMouseTab();
 	void buildLookTab();
 	void buildRecordTab();
+	void buildPhoneTab();
 	void buildSubtitleTab();
 	void buildReelsTab(); /* zoominator-reels-tab.cpp */
 	void buildKeysTab();  /* zoominator-shortcuts-tab.cpp */
