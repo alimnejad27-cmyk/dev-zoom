@@ -13,8 +13,8 @@ namespace zoominator_phone {
 namespace {
 
 constexpr const char *kDroidCamId = "droidcam_obs";
-constexpr int kEveryMs = 8000;
-constexpr int kTries = 15; /* two minutes: time to open the app on the phone */
+/* DroidCam gets this long to bring the picture up by itself. */
+constexpr int kAfterLoadMs = 6000;
 
 bool activated(obs_source_t *source)
 {
@@ -80,24 +80,13 @@ bool reconnect()
 	return on;
 }
 
-void watchAtStart()
+void connectAtStart()
 {
 	auto *controller = &ZoominatorController::instance();
-	auto *timer = new QTimer(controller);
-	timer->setInterval(kEveryMs);
-	QObject::connect(timer, &QTimer::timeout, controller, [timer, controller, tries = 0]() mutable {
-		obs_source_t *source = controller->phoneAutoConnect ? findSource() : nullptr;
-		const bool done = !source || obs_source_get_width(source) > 0 || ++tries > kTries;
-		const bool shown = source && obs_source_showing(source);
-		obs_source_release(source);
-		if (done) {
-			timer->stop();
-			timer->deleteLater();
-		} else if (shown) {
+	QTimer::singleShot(kAfterLoadMs, controller, [controller]() {
+		if (controller->phoneAutoConnect && state() != State::Missing && state() != State::On)
 			reconnect();
-		}
 	});
-	timer->start();
 }
 
 } // namespace zoominator_phone

@@ -15,7 +15,8 @@ State state();
 /* Deactivate, refresh the device list, activate. True when DroidCam ends up activated. */
 bool reconnect();
 
-/* After OBS has loaded: tries reconnect() every few seconds while there is no picture, a limited number of times. */
-void watchAtStart();
+/* After OBS has loaded: one reconnect() if there is still no picture. Only one: it lists the phones on the UI
+ * thread, which also serves the mouse and keyboard hooks, so every call stalls the pointer for a moment. */
+void connectAtStart();
 
 } // namespace zoominator_phone

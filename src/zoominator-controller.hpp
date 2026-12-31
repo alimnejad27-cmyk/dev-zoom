@@ -137,7 +137,7 @@ public:
 	int subtitleWordsPerLine = 5;
 	int subtitleCharsPerLine = 0; /* 0: no limit */
 	int subtitleLines = 1;
-	bool phoneAutoConnect = true; /* reconnect DroidCam at OBS start while there is no picture */
+	bool phoneAutoConnect = true; /* reconnect DroidCam once at OBS start if there is no picture */
 	QString projectorScreenKey;   /* screen where the OBS preview projector opens at OBS start (empty = off) */
 	QString hotkeySequence;
 	QString hotkeyMode;
