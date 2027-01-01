@@ -2,6 +2,11 @@
 
 #include "zoominator-internal.hpp"
 
+#ifdef _WIN32
+#include <future>
+#include <thread>
+#endif
+
 static ZoominatorController *g_ctl = nullptr;
 
 struct ModifierState {
@@ -32,10 +37,10 @@ static inline bool family_matches(bool wantAny, bool wantLeft, bool wantRight, b
 	return wantAny ? (haveLeft || haveRight) : true;
 }
 
-static ModifierState current_modifiers()
+#ifdef _WIN32
+static ModifierState read_modifiers()
 {
 	ModifierState state;
-#if defined(_WIN32)
 	auto down = [](int vk) {
 		return (GetAsyncKeyState(vk) & 0x8000) != 0;
 	};
@@ -47,6 +52,18 @@ static ModifierState current_modifiers()
 	state.rightShift = down(VK_RSHIFT);
 	state.leftWin = down(VK_LWIN);
 	state.rightWin = down(VK_RWIN);
+	return state;
+}
+
+/* Main thread only: the keys that were held when the hook event being handled happened. */
+static const ModifierState *g_eventMods = nullptr;
+#endif
+
+static ModifierState current_modifiers()
+{
+	ModifierState state;
+#if defined(_WIN32)
+	state = g_eventMods ? *g_eventMods : read_modifiers();
 #elif defined(__APPLE__)
 	auto down = [](int vk) {
 		return CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, (CGKeyCode)vk);
@@ -183,10 +200,27 @@ static bool is_modifier_only_hotkey(int vk)
 	}
 }
 
+static inline bool ctrl_held(const ModifierState &m)
+{
+	return m.leftCtrl || m.rightCtrl;
+}
+static inline bool alt_held(const ModifierState &m)
+{
+	return m.leftAlt || m.rightAlt;
+}
+static inline bool shift_held(const ModifierState &m)
+{
+	return m.leftShift || m.rightShift;
+}
+static inline bool win_held(const ModifierState &m)
+{
+	return m.leftWin || m.rightWin;
+}
+
 static inline bool shortcut_modifier_held()
 {
-	return (GetAsyncKeyState(VK_CONTROL) & 0x8000) || (GetAsyncKeyState(VK_MENU) & 0x8000) ||
-	       (GetAsyncKeyState(VK_LWIN) & 0x8000) || (GetAsyncKeyState(VK_RWIN) & 0x8000);
+	const ModifierState m = current_modifiers();
+	return ctrl_held(m) || alt_held(m) || win_held(m);
 }
 
 /* Readable name of a key for the key display. Empty for keys that are not worth showing. */
@@ -252,10 +286,11 @@ void ZoominatorController::handleKeyForDisplay(int vk)
 {
 	if (shuttingDown || is_modifier_vk(vk))
 		return;
-	const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
-	const bool alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
-	const bool win = (GetAsyncKeyState(VK_LWIN) & 0x8000) || (GetAsyncKeyState(VK_RWIN) & 0x8000);
-	const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+	const ModifierState held = current_modifiers();
+	const bool ctrl = ctrl_held(held);
+	const bool alt = alt_held(held);
+	const bool win = win_held(held);
+	const bool shift = shift_held(held);
 	const bool shortcut = ctrl || alt || win;
 	const int ignored = keys.ignoreCount.load();
 	const int heldMods = (ctrl ? 1 : 0) | (alt ? 2 : 0) | (shift ? 4 : 0) | (win ? 8 : 0);
@@ -283,21 +318,14 @@ void ZoominatorController::handleKeyForDisplay(int vk)
 	QMetaObject::invokeMethod(this, [this, label]() { showKeyLabel(label); }, Qt::QueuedConnection);
 }
 
-LRESULT CALLBACK ZoominatorController::kb_hook_proc(int nCode, WPARAM wParam, LPARAM lParam)
+void ZoominatorController::handleKeyEvent(int vk, bool down)
 {
-	if (nCode == HC_ACTION && g_ctl) {
-		const auto *k = reinterpret_cast<KBDLLHOOKSTRUCT *>(lParam);
-		const bool down = (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN);
-		const bool up = (wParam == WM_KEYUP || wParam == WM_SYSKEYUP);
-
-		if (!k || !(down || up))
-			return CallNextHookEx((HHOOK)g_ctl->keyboardHook, nCode, wParam, lParam);
+	if (g_ctl) {
+		const bool up = !down;
 
 		/* Words typed into the quick titles window are not part of the video. */
 		if (ZoominatorController::quickTitlesFocused())
-			return CallNextHookEx((HHOOK)g_ctl->keyboardHook, nCode, wParam, lParam);
-
-		const int vk = (int)k->vkCode;
+			return;
 
 		if (down && g_ctl->keys.enabled)
 			g_ctl->handleKeyForDisplay(vk);
@@ -335,18 +363,18 @@ LRESULT CALLBACK ZoominatorController::kb_hook_proc(int nCode, WPARAM wParam, LP
 			 * are ignored so editor commands do not trigger it. */
 			if (down && g_ctl->autoOnTyping && !is_modifier_vk(vk) && !shortcut_modifier_held())
 				g_ctl->onAutoActivity(true);
-			return CallNextHookEx((HHOOK)g_ctl->keyboardHook, nCode, wParam, lParam);
+			return;
 		}
 
 		if (!(g_ctl->hkValid && g_ctl->triggerType == "keyboard"))
-			return CallNextHookEx((HHOOK)g_ctl->keyboardHook, nCode, wParam, lParam);
+			return;
 
 		if (g_ctl->hotkeyVk == 0) {
 			if (!is_modifier_vk(vk))
-				return CallNextHookEx((HHOOK)g_ctl->keyboardHook, nCode, wParam, lParam);
+				return;
 
 			if (!is_wanted_modifier_vk(vk, g_ctl))
-				return CallNextHookEx((HHOOK)g_ctl->keyboardHook, nCode, wParam, lParam);
+				return;
 
 			if (g_ctl->hotkeyMode == "toggle") {
 				if (down)
@@ -358,7 +386,7 @@ LRESULT CALLBACK ZoominatorController::kb_hook_proc(int nCode, WPARAM wParam, LP
 					g_ctl->onTriggerUp();
 			}
 
-			return CallNextHookEx((HHOOK)g_ctl->keyboardHook, nCode, wParam, lParam);
+			return;
 		}
 
 		if (vk_matches(vk, g_ctl->hotkeyVk)) {
@@ -378,53 +406,116 @@ LRESULT CALLBACK ZoominatorController::kb_hook_proc(int nCode, WPARAM wParam, LP
 			}
 		}
 	}
-	return CallNextHookEx((HHOOK)g_ctl->keyboardHook, nCode, wParam, lParam);
 }
 
-bool ZoominatorController::wheelModifierHeld() const
+void ZoominatorController::handleMouseEvent(unsigned int message, unsigned short mouseData, int spotlightSteps,
+					    int zoomSteps)
 {
-	const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
-	const bool alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
-	const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-	if (wheelZoomModifier == "ctrl")
-		return ctrl && !alt && !shift;
-	if (wheelZoomModifier == "shift")
-		return shift && !ctrl && !alt;
-	return alt && !ctrl && !shift;
+	if (!g_ctl)
+		return;
+	if (spotlightSteps)
+		resizeSpotlight(spotlightSteps);
+	if (zoomSteps)
+		wheelZoom(zoomSteps > 0 ? 1 : -1, std::abs(zoomSteps));
+
+	const bool down = (message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN || message == WM_MBUTTONDOWN ||
+			   message == WM_XBUTTONDOWN);
+	const bool up = (message == WM_LBUTTONUP || message == WM_RBUTTONUP || message == WM_MBUTTONUP ||
+			 message == WM_XBUTTONUP);
+
+	if (down) {
+		captureMarkerClickPosition();
+		onClickSound();
+	}
+
+	if (down && triggerType == "auto" && autoOnClick)
+		onAutoActivity();
+
+	if (triggerType == "mouse" && (down || up)) {
+		if (mods_current(modCtrl, modAlt, modShift, modWin, modLeftCtrl, modRightCtrl, modLeftAlt, modRightAlt,
+				 modLeftShift, modRightShift, modLeftWin, modRightWin)) {
+			if (triggerMatchesMouse(message, mouseData)) {
+				if (hotkeyMode == "toggle") {
+					if (down)
+						onTriggerDown();
+				} else {
+					if (down)
+						onTriggerDown();
+					if (up)
+						onTriggerUp();
+				}
+			}
+		}
+	}
+}
+
+/* ---- The hooks, on a thread of their own ----
+ * Windows holds every mouse move and key press back until the thread that installed the hook answers. On the UI
+ * thread a busy OBS (DroidCam looking for a phone takes five seconds) made the pointer stutter. So the hooks only
+ * note what happened here and hand it to the UI thread, which acts on it when it can. */
+
+namespace {
+
+std::thread g_hookThread;
+DWORD g_hookThreadId = 0;
+int g_wheelRemainder = 0; /* hook thread only */
+
+} // namespace
+
+LRESULT CALLBACK ZoominatorController::kb_hook_proc(int nCode, WPARAM wParam, LPARAM lParam)
+{
+	if (nCode == HC_ACTION && g_ctl) {
+		const auto *k = reinterpret_cast<KBDLLHOOKSTRUCT *>(lParam);
+		const bool down = (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN);
+		const bool up = (wParam == WM_KEYUP || wParam == WM_SYSKEYUP);
+		if (k && (down || up)) {
+			ZoominatorController *ctl = g_ctl;
+			const int vk = (int)k->vkCode;
+			const ModifierState mods = read_modifiers();
+			QMetaObject::invokeMethod(
+				ctl,
+				[ctl, vk, down, mods] {
+					g_eventMods = &mods;
+					ctl->handleKeyEvent(vk, down);
+					g_eventMods = nullptr;
+				},
+				Qt::QueuedConnection);
+		}
+	}
+	return CallNextHookEx(nullptr, nCode, wParam, lParam);
 }
 
 LRESULT CALLBACK ZoominatorController::mouse_hook_proc(int nCode, WPARAM wParam, LPARAM lParam)
 {
-	if (nCode == HC_ACTION && g_ctl) {
-		const auto *m = reinterpret_cast<MSLLHOOKSTRUCT *>(lParam);
-		if (!m)
-			return CallNextHookEx((HHOOK)g_ctl->mouseHook, nCode, wParam, lParam);
+	if (nCode != HC_ACTION || !g_ctl || wParam == WM_MOUSEMOVE || !lParam)
+		return CallNextHookEx(nullptr, nCode, wParam, lParam);
 
-		const bool down = (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN || wParam == WM_MBUTTONDOWN ||
-				   wParam == WM_XBUTTONDOWN);
-		const bool up = (wParam == WM_LBUTTONUP || wParam == WM_RBUTTONUP || wParam == WM_MBUTTONUP ||
-				 wParam == WM_XBUTTONUP);
-		const unsigned short mouseData = (unsigned short)HIWORD(m->mouseData);
+	ZoominatorController *ctl = g_ctl;
+	const auto *m = reinterpret_cast<MSLLHOOKSTRUCT *>(lParam);
+	const unsigned short mouseData = (unsigned short)HIWORD(m->mouseData);
+	const ModifierState mods = read_modifiers();
+	const bool ctrl = ctrl_held(mods);
+	const bool alt = alt_held(mods);
+	const bool shift = shift_held(mods);
+	int spotlightSteps = 0;
+	int zoomSteps = 0;
+	bool swallow = false;
 
-		/* Ctrl+Shift + wheel resizes the focus spotlight, and nothing under the pointer scrolls. */
-		if (wParam == WM_MOUSEWHEEL && (GetAsyncKeyState(VK_CONTROL) & 0x8000) &&
-		    (GetAsyncKeyState(VK_SHIFT) & 0x8000) && !(GetAsyncKeyState(VK_MENU) & 0x8000)) {
-			const int delta = GET_WHEEL_DELTA_WPARAM(m->mouseData);
-			if (g_ctl->resizeSpotlight(delta > 0 ? 1 : -1))
-				return 1;
-		}
-
-		/* Modifier + mouse wheel zooms in and out. The hook swallows the wheel
-		 * notches while the chosen modifier is held, so the window under the
-		 * pointer does not scroll as well. */
-		if (wParam == WM_MOUSEWHEEL && g_ctl->wheelZoomEnabled && g_ctl->wheelModifierHeld()) {
-			const int delta = GET_WHEEL_DELTA_WPARAM(m->mouseData);
-			g_ctl->wheelDeltaRemainder += delta;
-			const int steps = g_ctl->wheelDeltaRemainder / WHEEL_DELTA;
-			g_ctl->wheelDeltaRemainder %= WHEEL_DELTA;
-			if (steps != 0)
-				g_ctl->wheelZoom(steps > 0 ? 1 : -1, std::abs(steps));
-			if (g_ctl->wheelZoomModifier == "alt") {
+	if (wParam == WM_MOUSEWHEEL) {
+		const int delta = GET_WHEEL_DELTA_WPARAM(m->mouseData);
+		const int grab = ctl->hookWheelModifier.load();
+		if (ctrl && shift && !alt && ctl->hookSpotlightWheel.load()) {
+			/* Ctrl+Shift + wheel resizes the focus spotlight, and nothing under the pointer scrolls. */
+			spotlightSteps = delta > 0 ? 1 : -1;
+			swallow = true;
+		} else if ((grab == 1 && ctrl && !alt && !shift) || (grab == 2 && shift && !ctrl && !alt) ||
+			   (grab == 3 && alt && !ctrl && !shift)) {
+			/* Modifier + mouse wheel zooms in and out. The wheel notches are swallowed while the chosen
+			 * modifier is held, so the window under the pointer does not scroll as well. */
+			g_wheelRemainder += delta;
+			zoomSteps = g_wheelRemainder / WHEEL_DELTA;
+			g_wheelRemainder %= WHEEL_DELTA;
+			if (grab == 3) {
 				/* A bare Alt press/release would otherwise focus the menu bar of the
 				 * foreground app. An unassigned key press in between cancels that. */
 				INPUT in[2] = {};
@@ -435,43 +526,76 @@ LRESULT CALLBACK ZoominatorController::mouse_hook_proc(int nCode, WPARAM wParam,
 				in[1].ki.dwFlags = KEYEVENTF_KEYUP;
 				SendInput(2, in, sizeof(INPUT));
 			}
-			return 1;
-		}
-
-		if (down) {
-			g_ctl->captureMarkerClickPosition();
-			QMetaObject::invokeMethod(
-				g_ctl,
-				[] {
-					if (g_ctl)
-						g_ctl->onClickSound();
-				},
-				Qt::QueuedConnection);
-		}
-
-		if (down && g_ctl->triggerType == "auto" && g_ctl->autoOnClick)
-			g_ctl->onAutoActivity();
-
-		if (g_ctl->triggerType == "mouse" && (down || up)) {
-			if (mods_current(g_ctl->modCtrl, g_ctl->modAlt, g_ctl->modShift, g_ctl->modWin,
-					 g_ctl->modLeftCtrl, g_ctl->modRightCtrl, g_ctl->modLeftAlt, g_ctl->modRightAlt,
-					 g_ctl->modLeftShift, g_ctl->modRightShift, g_ctl->modLeftWin,
-					 g_ctl->modRightWin)) {
-				if (g_ctl->triggerMatchesMouse((unsigned int)wParam, mouseData)) {
-					if (g_ctl->hotkeyMode == "toggle") {
-						if (down)
-							g_ctl->onTriggerDown();
-					} else {
-						if (down)
-							g_ctl->onTriggerDown();
-						if (up)
-							g_ctl->onTriggerUp();
-					}
-				}
-			}
+			swallow = true;
 		}
 	}
-	return CallNextHookEx((HHOOK)g_ctl->mouseHook, nCode, wParam, lParam);
+
+	const unsigned int message = (unsigned int)wParam;
+	QMetaObject::invokeMethod(
+		ctl,
+		[ctl, message, mouseData, spotlightSteps, zoomSteps, mods] {
+			g_eventMods = &mods;
+			ctl->handleMouseEvent(message, mouseData, spotlightSteps, zoomSteps);
+			g_eventMods = nullptr;
+		},
+		Qt::QueuedConnection);
+
+	return swallow ? 1 : CallNextHookEx(nullptr, nCode, wParam, lParam);
+}
+
+void ZoominatorController::startHookThread()
+{
+	if (g_hookThread.joinable())
+		return;
+	const bool wantKeys = needsKeyboardHook();
+	const bool wantMouse = needsMouseHook();
+	g_wheelRemainder = 0;
+	std::promise<DWORD> ready;
+	std::future<DWORD> id = ready.get_future();
+	g_hookThread = std::thread([this, wantKeys, wantMouse, ready = std::move(ready)]() mutable {
+		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+		MSG msg;
+		/* Makes the message queue exist, so that the quit message cannot get lost. */
+		PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
+		const HINSTANCE instance = GetModuleHandleW(nullptr);
+		if (wantKeys)
+			keyboardHook = (void *)SetWindowsHookExW(WH_KEYBOARD_LL, kb_hook_proc, instance, 0);
+		if (wantMouse)
+			mouseHook = (void *)SetWindowsHookExW(WH_MOUSE_LL, mouse_hook_proc, instance, 0);
+		ready.set_value(GetCurrentThreadId());
+
+		/* The hooks are called while this waits for messages. */
+		while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+			TranslateMessage(&msg);
+			DispatchMessageW(&msg);
+		}
+
+		if (keyboardHook)
+			UnhookWindowsHookEx((HHOOK)keyboardHook);
+		if (mouseHook)
+			UnhookWindowsHookEx((HHOOK)mouseHook);
+		keyboardHook = nullptr;
+		mouseHook = nullptr;
+	});
+	g_hookThreadId = id.get();
+}
+
+void ZoominatorController::stopHookThread()
+{
+	if (!g_hookThread.joinable())
+		return;
+	PostThreadMessageW(g_hookThreadId, WM_QUIT, 0, 0);
+	g_hookThread.join();
+}
+
+/* The hook thread must answer at once, so what it needs to know is copied for it here. */
+void ZoominatorController::publishHookState()
+{
+	int wheel = 0;
+	if (wheelZoomEnabled)
+		wheel = wheelZoomModifier == "ctrl" ? 1 : wheelZoomModifier == "shift" ? 2 : 3;
+	hookWheelModifier = wheel;
+	hookSpotlightWheel = focus.enabled && (zoomedView() || focus.showWhenNotZoomed);
 }
 #endif
 
@@ -947,13 +1071,8 @@ void ZoominatorController::installHooks()
 
 #ifdef _WIN32
 	g_ctl = this;
-
-	if (needsKeyboardHook() && !keyboardHook) {
-		keyboardHook = (void *)SetWindowsHookExW(WH_KEYBOARD_LL, kb_hook_proc, GetModuleHandleW(nullptr), 0);
-	}
-	if (needsMouseHook() && !mouseHook) {
-		mouseHook = (void *)SetWindowsHookExW(WH_MOUSE_LL, mouse_hook_proc, GetModuleHandleW(nullptr), 0);
-	}
+	publishHookState();
+	startHookThread();
 #elif defined(__APPLE__)
 	g_ctl = this;
 
@@ -1056,14 +1175,7 @@ void ZoominatorController::installHooks()
 void ZoominatorController::uninstallHooks()
 {
 #ifdef _WIN32
-	if (keyboardHook) {
-		UnhookWindowsHookEx((HHOOK)keyboardHook);
-		keyboardHook = nullptr;
-	}
-	if (mouseHook) {
-		UnhookWindowsHookEx((HHOOK)mouseHook);
-		mouseHook = nullptr;
-	}
+	stopHookThread();
 	zoomAdjustButtonHeld = false;
 	zoomAdjustedDuringButtonHold = false;
 	wheelDeltaRemainder = 0;
@@ -1105,6 +1217,8 @@ void ZoominatorController::uninstallHooks()
 #if !defined(_WIN32)
 /* The key display is only implemented for Windows. */
 void ZoominatorController::handleKeyForDisplay(int) {}
+/* Only the Windows hooks run on a thread of their own. */
+void ZoominatorController::publishHookState() {}
 #endif
 
 /* For a window of this plugin that a hotkey opens over another program. Windows only; elsewhere nothing happens. */
