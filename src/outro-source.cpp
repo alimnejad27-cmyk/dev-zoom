@@ -107,7 +107,6 @@ struct Data {
 
 	/* The webcam while shown: a strong ref, the part of its picture that goes in the circle and its mirroring. */
 	obs_source_t *camSource = nullptr;
-	float camShare = 1.0f; /* side of that square as a share of the picture's shorter side */
 	obs_sceneitem_crop camCrop = {};
 	uint32_t camFlip = 0;
 
@@ -825,24 +824,11 @@ void show(Data *d)
 			flip = (scale.x < 0.0f ? GS_FLIP_U : 0) | (scale.y < 0.0f ? GS_FLIP_V : 0);
 		}
 
-		/* Zoominator's webcam ring draws its circle smaller than the picture, to leave room for its own
-		 * ring and glow; only the picture inside them goes into the outro's circle. */
-		float share = 1.0f;
-		const auto &ring = ZoominatorController::instance().cam;
-		if (camSource && ring.ringEnabled && !ring.glass && name == ring.sourceName) {
-			const float half = 0.5f * std::min((float)obs_source_get_width(camSource),
-							   (float)obs_source_get_height(camSource));
-			const float pad = std::min((float)(ring.ringPx + ring.glowPx), half * 0.6f);
-			if (half > 0.0f)
-				share = (half - pad) / half;
-		}
-
 		obs_source_t *previous = nullptr;
 		{
 			std::lock_guard<std::mutex> lock(d->mutex);
 			previous = d->camSource;
 			d->camSource = camSource; /* ownership transferred */
-			d->camShare = share;
 			d->camCrop = crop;
 			d->camFlip = flip;
 		}
@@ -1098,13 +1084,13 @@ void popPart(Data *d, const Part &part, double t, double at, float ax)
 }
 
 /* Draws the webcam's picture into d->camShot: the middle square of what its item shows. */
-bool shootCam(Data *d, obs_source_t *cam, float share, const obs_sceneitem_crop &crop, uint32_t side)
+bool shootCam(Data *d, obs_source_t *cam, const obs_sceneitem_crop &crop, uint32_t side)
 {
 	const float sw = (float)obs_source_get_width(cam);
 	const float sh = (float)obs_source_get_height(cam);
 	const float rw = sw - (float)(crop.left + crop.right);
 	const float rh = sh - (float)(crop.top + crop.bottom);
-	const float square = std::min(rw, rh) * share;
+	const float square = std::min(rw, rh);
 	if (square < 1.0f)
 		return false;
 	const float x = (float)crop.left + (rw - square) / 2.0f;
@@ -1264,7 +1250,6 @@ void render(void *data, gs_effect_t *)
 	const int cw = (int)ovi.base_width;
 	const int ch = (int)ovi.base_height;
 	obs_source_t *cam = nullptr;
-	float share = 1.0f;
 	obs_sceneitem_crop crop = {};
 	uint32_t flip = 0;
 	double camX, camY, camSize, slideSec;
@@ -1274,7 +1259,6 @@ void render(void *data, gs_effect_t *)
 		if (d->dirty || d->canvasW != cw || d->canvasH != ch)
 			buildTextures(d, cw, ch);
 		cam = d->camSource ? obs_source_get_ref(d->camSource) : nullptr;
-		share = d->camShare;
 		crop = d->camCrop;
 		flip = d->camFlip;
 		camPlace(d->look, cw, ch, camSize, camX, camY);
@@ -1297,7 +1281,7 @@ void render(void *data, gs_effect_t *)
 		playCues(d, since, t);
 
 	gs_texture_t *picture = nullptr;
-	if (cam && shootCam(d, cam, share, crop, (uint32_t)std::max(16.0f, std::round(big))))
+	if (cam && shootCam(d, cam, crop, (uint32_t)std::max(16.0f, std::round(big))))
 		picture = gs_texrender_get_texture(d->camShot);
 	obs_source_release(cam);
 	if (!picture && d->parts[AvatarBig].texture) {

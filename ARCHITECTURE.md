@@ -38,7 +38,7 @@ over several files so each can be read on its own.
 | `zoominator-cursorfx.cpp`, `cursor-fx-source.cpp`, `data/cursor_fx.effect` | Cursor ring: a canvas-sized source in the scene; onTick tells it where the cursor is (always published by `applyZoomToScene` as `pendingCursor*` and consumed in `onTick`) |
 | `zoominator-keys.cpp`, `key-display-source.cpp`, `data/key_label.effect` | Key display: the keyboard hook (Windows, `handleKeyForDisplay` in `zoominator-input.cpp`) builds a label, the main thread paints key caps into a BGRA picture, the source draws it with a fade |
 | `zoominator-frame.cpp`, `frame-source.cpp/.hpp`, `data/frame.effect` | Frame: a canvas-sized source that fills everything outside the captured screen with a colour and draws a glowing rounded border along the screen's edges; the screen rectangle is pushed to it every frame while zooming |
-| `zoominator-camring.cpp`, `cam-ring-filter.cpp/.hpp`, `data/cam_ring.effect` | Webcam ring: a filter on the webcam source draws the circle, ring and glow; the controller attaches it and moves the webcam item with the zoom |
+| `zoominator-camring.cpp`, `cam-ring-filter.cpp/.hpp`, `data/cam_ring.effect` | Webcam frame: a filter on the webcam source cuts it to the glass window's shape; the controller attaches it and moves the webcam item with the zoom |
 | `zoominator-hud.cpp/.hpp` | Status badge on the user's own monitor (zoom level, Focus on/off, recording time); click-through and excluded from screen capture |
 | `zoominator-sound.cpp` | Sound effects for zoom in, zoom out and typing, played through hidden media sources straight into the recording |
 | `dim-mask-filter.cpp/.hpp`, `data/dim_mask.effect` | Filter for the focus dim image: keeps the dim only where the captured screen is |

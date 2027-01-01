@@ -161,26 +161,13 @@ private:
 	QPushButton *btnFrameColor = nullptr;
 	QPushButton *btnFrameBg = nullptr;
 	QPushButton *btnFrameBg2 = nullptr;
-	QComboBox *cmbCamStyle = nullptr; /* 0 none, 1 ring, 2 glass window */
+	QComboBox *cmbCamStyle = nullptr; /* 0 none, 1 glass window */
 	QPushButton *btnGlassColor[3] = {};
+	QCheckBox *chkCamSingleColor = nullptr;
 	QSpinBox *spGlassRim = nullptr, *spGlassGlow = nullptr, *spGlassGlowPct = nullptr, *spGlassCorner = nullptr;
 	QSpinBox *spGlassSwing = nullptr, *spGlassMs = nullptr;
 	QSpinBox *spFullW = nullptr, *spFullH = nullptr, *spFullY = nullptr;
 	QComboBox *cmbCamSource = nullptr;
-	QPushButton *btnCamColor = nullptr;
-	QCheckBox *chkCamShadow = nullptr;
-	QPushButton *btnCamShadowColor = nullptr;
-	QSpinBox *spCamShadowBlur = nullptr;
-	QSpinBox *spCamShadowX = nullptr;
-	QSpinBox *spCamShadowY = nullptr;
-	QSpinBox *spCamShadowPct = nullptr;
-	QSpinBox *spCamRing = nullptr;
-	QCheckBox *chkCamRainbow = nullptr;
-	QSpinBox *spCamRainbowSec = nullptr;
-	QSpinBox *spCamGlow = nullptr;
-	QSpinBox *spCamGlowPct = nullptr;
-	QSpinBox *spCamCorner = nullptr;
-	QSlider *slCamCorner = nullptr;
 	QCheckBox *chkCamLayout = nullptr;
 	QSpinBox *spCamIdleX = nullptr;
 	QSpinBox *spCamIdleY = nullptr;

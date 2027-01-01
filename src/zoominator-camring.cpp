@@ -1,5 +1,5 @@
-/* Webcam ring: the circular webcam with a ring and glow, and its optional place
- * and size by numbers (resting and zoomed). The circle and ring are drawn by a
+/* Webcam frame: the webcam cut to the glass window's shape, and its optional place
+ * and size by numbers (resting and zoomed). The cut is made by a
  * filter on the webcam source (cam-ring-filter.cpp); this file attaches it and
  * moves the webcam's scene item with the zoom. */
 
@@ -36,34 +36,12 @@ void ZoominatorController::refreshCamRing()
 
 	if (camRt.filter) {
 		zoominator_camring::Style st;
-		st.ringColor[0] = (float)((cam.ringColor >> 16) & 0xFF) / 255.0f;
-		st.ringColor[1] = (float)((cam.ringColor >> 8) & 0xFF) / 255.0f;
-		st.ringColor[2] = (float)(cam.ringColor & 0xFF) / 255.0f;
-		st.ringColor[3] = 1.0f;
-		st.ringPx = (float)std::clamp(cam.ringPx, 0, 60);
-		st.glowPx = (float)std::clamp(cam.glowPx, 0, 150);
-		st.glowStrength = (float)std::clamp(cam.glowPct, 0, 100) / 100.0f;
-		st.corner = (float)std::clamp(cam.cornerPct, 0, 100) / 100.0f;
-		st.shadow = cam.shadow;
-		st.shadowColor[0] = (float)((cam.shadowColor >> 16) & 0xFF) / 255.0f;
-		st.shadowColor[1] = (float)((cam.shadowColor >> 8) & 0xFF) / 255.0f;
-		st.shadowColor[2] = (float)(cam.shadowColor & 0xFF) / 255.0f;
-		st.shadowBlurPx = (float)std::clamp(cam.shadowBlur, 0, 80);
-		st.shadowDx = (float)std::clamp(cam.shadowX, -60, 60);
-		st.shadowDy = (float)std::clamp(cam.shadowY, -60, 60);
-		st.shadowAlpha = (float)std::clamp(cam.shadowPct, 0, 100) / 100.0f;
-		st.rainbow = cam.rainbow;
-		st.rainbowSec = (float)std::clamp(cam.rainbowSec, 2, 120);
-		if (cam.glass) {
-			/* The window draws the frame: here the picture is only cut to the same shape, so nothing of the
-			 * webcam shows around it. */
-			st.ringColor[3] = 0.0f;
-			st.ringPx = 0.0f;
-			st.glowPx = 0.0f;
-			st.shadow = false;
-			st.rainbow = false;
-			st.corner = (float)std::clamp(cam.glassCorner, 0, 100) / 100.0f;
-		}
+		/* The window draws the frame: here the picture is only cut to the same shape, so nothing of the webcam
+		 * shows around it. */
+		st.ringColor[3] = 0.0f;
+		st.ringPx = 0.0f;
+		st.glowPx = 0.0f;
+		st.corner = (float)std::clamp(cam.glassCorner, 0, 100) / 100.0f;
 		zoominator_camring::setStyle(camRt.filter, st);
 	}
 
@@ -71,10 +49,10 @@ void ZoominatorController::refreshCamRing()
 		obs_source_release(src);
 
 	zoominator_stage::Config glass;
-	glass.on = cam.glass && wanted;
+	glass.on = wanted;
 	glass.colorA = cam.glassColorA;
-	glass.colorB = cam.glassColorB;
-	glass.colorC = cam.glassColorC;
+	glass.colorB = cam.singleColor ? cam.glassColorA : cam.glassColorB;
+	glass.colorC = cam.singleColor ? cam.glassColorA : cam.glassColorC;
 	glass.rim = cam.glassRim;
 	glass.glow = cam.glassGlow;
 	glass.glowPct = cam.glassGlowPct;
