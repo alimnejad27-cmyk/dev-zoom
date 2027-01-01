@@ -69,8 +69,9 @@ void signal_handler_disconnect(struct signal_handler *handler, const char *signa
 #include <algorithm>
 #include <functional>
 
-/* In zoominator-reels-tab.cpp. */
 void zoominator_add_to_current_scene(const char *id, const char *nameKey);
+
+/* In zoominator-reels-tab.cpp. */
 
 namespace {
 
@@ -729,6 +730,7 @@ void ZoominatorDialog::buildStartTab()
 	lay->setContentsMargins(20, 20, 20, 20);
 	lay->setSpacing(0);
 
+	buildSceneSetup(page, lay);
 	buildTargetSection(page, lay);
 	buildTriggerSection(page, lay);
 	lay->addStretch(1);

@@ -237,6 +237,22 @@ bool bindObs(const ObsAction &action, const QKeySequence &seq)
 	return true;
 }
 
+bool hasBinding(obs_hotkey_id id)
+{
+	struct Finder {
+		obs_hotkey_id id;
+		bool found;
+	} finder{id, false};
+	obs_enum_hotkey_bindings(
+		[](void *param, size_t, obs_hotkey_binding_t *binding) {
+			auto *f = static_cast<Finder *>(param);
+			f->found = obs_hotkey_binding_get_hotkey_id(binding) == f->id;
+			return !f->found;
+		},
+		&finder);
+	return finder.found;
+}
+
 /* One line of the tab: an action, the box its key is pressed into and a button that removes the key. */
 struct Row {
 	QString name;
@@ -245,6 +261,20 @@ struct Row {
 };
 
 } // namespace
+
+/* Gives the recommended key to every action that exists and has none; keys already set stay. Returns how many. */
+int zoominator_set_missing_keys()
+{
+	int set = 0;
+	for (const ObsAction &action : kObsActions) {
+		const std::vector<obs_hotkey_id> ids = findHotkeys(action.hotkey);
+		if (ids.empty() || hasBinding(ids.front()))
+			continue;
+		if (bindObs(action, QKeySequence(QKeyCombination(Qt::AltModifier, action.recommended))))
+			++set;
+	}
+	return set;
+}
 
 void ZoominatorDialog::buildKeysTab()
 {
