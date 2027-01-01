@@ -176,10 +176,11 @@ static QScrollArea *wrapScrollable(QWidget *page)
 	return scroll;
 }
 
-/* A bold heading, with a line above it except at the top of a tab. */
-static void addSection(QVBoxLayout *lay, const QString &title)
+/* A bold heading, with a line above it except at the top of a tab. A heading
+ * that starts a box of its own asks for the line. */
+static void addSection(QVBoxLayout *lay, const QString &title, bool line = false)
 {
-	if (lay->count() > 0) {
+	if (line || lay->count() > 0) {
 		auto *sep = new QFrame;
 		sep->setFrameShape(QFrame::HLine);
 		sep->setFrameShadow(QFrame::Sunken);
@@ -1212,18 +1213,35 @@ void ZoominatorDialog::buildCamRingSection(QWidget *page, QVBoxLayout *lay)
 	lay->addLayout(camTopRow);
 	lay->addSpacing(6);
 
-	/* Only the chosen style's own settings are on screen. */
+	auto *noFrameHint = new QLabel(T("Dialog.CamStyle.NoneHint"), page);
+	noFrameHint->setWordWrap(true);
+	lay->addWidget(noFrameHint);
+
+	/* One box per window, so each setting sits under the window it changes. */
+	auto mkBox = [page, lay](const char *title) {
+		auto *box = new QWidget(page);
+		auto *boxLay = new QVBoxLayout(box);
+		boxLay->setContentsMargins(0, 0, 0, 0);
+		boxLay->setSpacing(0);
+		if (title)
+			addSection(boxLay, T(title), true);
+		lay->addWidget(box);
+		return std::make_pair(box, boxLay);
+	};
+	const auto [smallBox, smallLay] = mkBox("Dialog.Section.CamSmall");
+	/* Inside the small window's box: the ring is on screen with its style only. */
 	auto *ringBox = new QWidget(page);
 	auto *ringLay = new QVBoxLayout(ringBox);
 	ringLay->setContentsMargins(0, 0, 0, 0);
 	ringLay->setSpacing(0);
-	auto *glassBox = new QWidget(page);
-	auto *glassLay = new QVBoxLayout(glassBox);
-	glassLay->setContentsMargins(0, 0, 0, 0);
-	glassLay->setSpacing(0);
-	buildCamGlassRows(glassBox, glassLay);
-	lay->addWidget(ringBox);
-	lay->addWidget(glassBox);
+	smallLay->addWidget(ringBox);
+	const auto [largeBox, largeLay] = mkBox("Dialog.Section.CamLarge");
+	const auto [glassBox, glassLay] = mkBox("Dialog.Section.CamGlass");
+	auto *glassHint = new QLabel(page);
+	glassHint->setWordWrap(true);
+	glassLay->addWidget(glassHint);
+	glassLay->addSpacing(8);
+	buildCamGlassRows(glassBox, glassLay, largeBox, largeLay);
 
 	btnCamColor = new ColorButton(ringBox);
 	btnCamColor->setMinimumHeight(28);
@@ -1308,7 +1326,7 @@ void ZoominatorDialog::buildCamRingSection(QWidget *page, QVBoxLayout *lay)
 
 	chkCamLayout = new QCheckBox(T("Dialog.CamLayout"), page);
 	chkCamLayout->setToolTip(T("Dialog.CamLayoutTooltip"));
-	lay->addWidget(chkCamLayout);
+	smallLay->addWidget(chkCamLayout);
 
 	auto mkPosSpin = [page](const QString &tip) {
 		auto *sp = new QSpinBox(page);
@@ -1345,7 +1363,7 @@ void ZoominatorDialog::buildCamRingSection(QWidget *page, QVBoxLayout *lay)
 	idleRow->addWidget(mkField(T("Dialog.CamLayoutIdleY"), spCamIdleY), 1);
 	idleRow->addWidget(mkField(T("Dialog.CamLayoutIdleSize"), spCamIdleSize), 1);
 	idleRow->addWidget(mkField(" ", btnCamIdleTake), 1);
-	lay->addLayout(idleRow);
+	smallLay->addLayout(idleRow);
 
 	auto *camZoomedRow = new QHBoxLayout;
 	camZoomedRow->setSpacing(12);
@@ -1353,8 +1371,7 @@ void ZoominatorDialog::buildCamRingSection(QWidget *page, QVBoxLayout *lay)
 	camZoomedRow->addWidget(mkField(T("Dialog.CamLayoutZoomY"), spCamZoomY), 1);
 	camZoomedRow->addWidget(mkField(T("Dialog.CamLayoutZoomSize"), spCamZoomSize), 1);
 	camZoomedRow->addWidget(mkField(" ", btnCamZoomTake), 1);
-	lay->addLayout(camZoomedRow);
-	lay->addSpacing(10);
+	smallLay->addLayout(camZoomedRow);
 
 	/* While one "Follow OBS" button is on, the numbers of its row track the
 	 * webcam as it is dragged or resized in OBS. Only one row follows at a
@@ -1409,23 +1426,29 @@ void ZoominatorDialog::buildCamRingSection(QWidget *page, QVBoxLayout *lay)
 	connect(btnCamZoomTake, &QPushButton::toggled, this,
 		[=](bool on) { onFollowToggled(btnCamZoomTake, btnCamIdleTake, on); });
 
-	auto syncCamFields = [this, ringBox, glassBox]() {
+	/* The structured bindings are copied by name: lambdas cannot capture them directly. */
+	auto syncCamFields = [this, noFrameHint, glassHint, ringBox, smallW = smallBox, largeW = largeBox,
+			      glassW = glassBox]() {
 		const int style = cmbCamStyle->currentIndex();
 		const bool on = style != 0;
+		noFrameHint->setVisible(!on);
+		smallW->setVisible(on);
+		largeW->setVisible(on);
+		glassW->setVisible(on);
 		ringBox->setVisible(style == 1);
-		glassBox->setVisible(style == 2);
-		const bool lay = on && chkCamLayout->isChecked();
+		glassHint->setText(T(style == 1 ? "Dialog.CamGlassHint.Ring" : "Dialog.CamGlassHint.Glass"));
+		const bool placed = on && chkCamLayout->isChecked();
 		chkCamLayout->setEnabled(on);
 		chkCamRainbow->setEnabled(on);
 		spCamRainbowSec->setEnabled(on && chkCamRainbow->isChecked());
-		if (!lay) {
+		if (!placed) {
 			btnCamIdleTake->setChecked(false);
 			btnCamZoomTake->setChecked(false);
 		}
 		for (QWidget *w : {(QWidget *)spCamIdleX, (QWidget *)spCamIdleY, (QWidget *)spCamIdleSize,
 				   (QWidget *)spCamZoomX, (QWidget *)spCamZoomY, (QWidget *)spCamZoomSize,
 				   (QWidget *)btnCamIdleTake, (QWidget *)btnCamZoomTake})
-			w->setEnabled(lay);
+			w->setEnabled(placed);
 		btnCamColor->setEnabled(on && !chkCamRainbow->isChecked());
 		spCamRing->setEnabled(on);
 		spCamGlow->setEnabled(on);
@@ -1445,8 +1468,9 @@ void ZoominatorDialog::buildCamRingSection(QWidget *page, QVBoxLayout *lay)
 	syncCamFields();
 }
 
-/* The glass window's look, how large it grows, and a button to try it. */
-void ZoominatorDialog::buildCamGlassRows(QWidget *page, QVBoxLayout *lay)
+/* The glass frame's look goes in one box; how large the window grows, how it
+ * moves and a button to try it go in the large window's box. */
+void ZoominatorDialog::buildCamGlassRows(QWidget *page, QVBoxLayout *lay, QWidget *largePage, QVBoxLayout *largeLay)
 {
 	auto *colors = new QHBoxLayout;
 	colors->setSpacing(12);
@@ -1467,12 +1491,12 @@ void ZoominatorDialog::buildCamGlassRows(QWidget *page, QVBoxLayout *lay)
 		box->setSuffix(suffix);
 		return box;
 	};
-	const auto row = [lay](std::initializer_list<std::pair<const char *, QWidget *>> fields) {
+	const auto row = [](QVBoxLayout *into, std::initializer_list<std::pair<const char *, QWidget *>> fields) {
 		auto *h = new QHBoxLayout;
 		h->setSpacing(12);
 		for (const auto &field : fields)
 			h->addWidget(mkField(T(field.first), field.second), 1);
-		lay->addLayout(h);
+		into->addLayout(h);
 	};
 	spGlassRim = spin(0, 30, 1, T("Unit.Pixels"));
 	spGlassGlow = spin(0, 160, 5, T("Unit.Pixels"));
@@ -1483,18 +1507,18 @@ void ZoominatorDialog::buildCamGlassRows(QWidget *page, QVBoxLayout *lay)
 	spFullW = spin(30, 100, 5, T("Unit.Percent"));
 	spFullH = spin(20, 100, 5, T("Unit.Percent"));
 	spFullY = spin(0, 100, 5, T("Unit.Percent"));
-	row({{"Stage.Rim", spGlassRim}, {"Stage.Glow", spGlassGlow}, {"Stage.GlowStrength", spGlassGlowPct}});
-	row({{"Stage.Corner", spGlassCorner}, {"Stage.Swing", spGlassSwing}, {"Stage.Duration", spGlassMs}});
-	row({{"Stage.FullWidth", spFullW}, {"Stage.FullHeight", spFullH}, {"Stage.FullCenter", spFullY}});
+	row(lay, {{"Stage.Rim", spGlassRim}, {"Stage.Glow", spGlassGlow}, {"Stage.GlowStrength", spGlassGlowPct}});
+	row(lay, {{"Stage.Corner", spGlassCorner}});
+	row(largeLay, {{"Stage.FullWidth", spFullW}, {"Stage.FullHeight", spFullH}, {"Stage.FullCenter", spFullY}});
+	row(largeLay, {{"Stage.Swing", spGlassSwing}, {"Stage.Duration", spGlassMs}});
 
-	auto *test = new QPushButton(T("Stage.Try"), page);
+	auto *test = new QPushButton(T("Stage.Try"), largePage);
 	connect(test, &QPushButton::clicked, this, [this]() {
 		applyToController();
 		zoominator_stage::playFull();
 	});
-	lay->addSpacing(6);
-	lay->addWidget(test, 0, Qt::AlignLeft);
-	lay->addSpacing(6);
+	largeLay->addSpacing(6);
+	largeLay->addWidget(test, 0, Qt::AlignLeft);
 }
 
 void ZoominatorDialog::buildFocusSection(QWidget *page, QVBoxLayout *lay)
@@ -2807,8 +2831,8 @@ void ZoominatorDialog::applyToController()
 	c.cam.fullW = spFullW->value();
 	c.cam.fullH = spFullH->value();
 	c.cam.fullY = spFullY->value();
-	/* Choosing the glass style puts its source in the scene. */
-	if (c.cam.glass)
+	/* Either frame style puts the large window's source in the scene, so that Alt+0 works. */
+	if (c.cam.ringEnabled)
 		zoominator_add_to_current_scene("zoominator_cam_stage", "Stage.Name");
 	c.cam.sourceName = cmbCamSource->currentData().toString();
 	c.cam.ringColor = (uint32_t)btnCamColor->property("rgba").toUInt();

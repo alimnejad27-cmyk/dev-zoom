@@ -68,7 +68,7 @@ private:
 	void buildCursorHaloSection(QWidget *page, QVBoxLayout *lay);
 	void buildFrameSection(QWidget *page, QVBoxLayout *lay);
 	void buildCamRingSection(QWidget *page, QVBoxLayout *lay);
-	void buildCamGlassRows(QWidget *page, QVBoxLayout *lay);
+	void buildCamGlassRows(QWidget *page, QVBoxLayout *lay, QWidget *largePage, QVBoxLayout *largeLay);
 	void buildFocusSection(QWidget *page, QVBoxLayout *lay);
 	void buildCountdownSection(QWidget *page, QVBoxLayout *lay);
 	void buildStatusHudSection(QWidget *page, QVBoxLayout *lay);
