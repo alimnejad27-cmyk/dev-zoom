@@ -53,6 +53,8 @@
 
 /* zoominator-reels-tab.cpp */
 void zoominator_add_to_current_scene(const char *id, const char *nameKey);
+/* zoominator-shortcuts-tab.cpp */
+int zoominator_set_missing_keys();
 /* zoominator-input.cpp */
 quintptr zoominator_foreground_window();
 void zoominator_bring_to_front(quintptr window);

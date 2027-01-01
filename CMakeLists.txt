@@ -118,6 +118,7 @@ target_sources(
     src/zoominator-dialog.cpp
     src/zoominator-dialog.hpp
     src/zoominator-reels-tab.cpp
+    src/zoominator-scene-setup.cpp
     src/zoominator-shortcuts-tab.cpp
 )
 

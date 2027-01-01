@@ -55,8 +55,10 @@ private:
 	void buildRecordTab();
 	void buildPhoneTab();
 	void buildSubtitleTab();
-	void buildReelsTab(); /* zoominator-reels-tab.cpp */
-	void buildKeysTab();  /* zoominator-shortcuts-tab.cpp */
+	void buildReelsTab();                                  /* zoominator-reels-tab.cpp */
+	void buildSceneSetup(QWidget *page, QVBoxLayout *lay); /* zoominator-scene-setup.cpp */
+	void buildScene(QLabel *result);
+	void buildKeysTab(); /* zoominator-shortcuts-tab.cpp */
 	void buildTargetSection(QWidget *page, QVBoxLayout *lay);
 	void buildTriggerSection(QWidget *page, QVBoxLayout *lay);
 	void buildZoomSection(QWidget *page, QVBoxLayout *lay);
