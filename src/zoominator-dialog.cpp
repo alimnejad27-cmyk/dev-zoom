@@ -528,8 +528,6 @@ void ZoominatorDialog::buildUi()
 	connect(btnFrameColor, &QPushButton::clicked, this, [this]() { chooseFrameColor(btnFrameColor); });
 	connect(btnFrameBg, &QPushButton::clicked, this, [this]() { chooseFrameColor(btnFrameBg); });
 	connect(btnFrameBg2, &QPushButton::clicked, this, [this]() { chooseFrameColor(btnFrameBg2); });
-	connect(btnCamColor, &QPushButton::clicked, this, [this]() { chooseFrameColor(btnCamColor); });
-	connect(btnCamShadowColor, &QPushButton::clicked, this, [this]() { chooseFrameColor(btnCamShadowColor); });
 	connect(btnCursorRingColor, &QPushButton::clicked, this, [this]() { chooseFrameColor(btnCursorRingColor); });
 	{
 		auto syncHaloFields = [this]() {
@@ -1204,7 +1202,6 @@ void ZoominatorDialog::buildCamRingSection(QWidget *page, QVBoxLayout *lay)
 	cmbCamSource->setToolTip(T("Dialog.CamSourceTooltip"));
 	cmbCamStyle = new QComboBox(page);
 	cmbCamStyle->addItem(T("Dialog.CamStyle.None"));
-	cmbCamStyle->addItem(T("Dialog.CamStyle.Ring"));
 	cmbCamStyle->addItem(T("Dialog.CamStyle.Glass"));
 	auto *camTopRow = new QHBoxLayout;
 	camTopRow->setSpacing(12);
@@ -1229,100 +1226,9 @@ void ZoominatorDialog::buildCamRingSection(QWidget *page, QVBoxLayout *lay)
 		return std::make_pair(box, boxLay);
 	};
 	const auto [smallBox, smallLay] = mkBox("Dialog.Section.CamSmall");
-	/* Inside the small window's box: the ring is on screen with its style only. */
-	auto *ringBox = new QWidget(page);
-	auto *ringLay = new QVBoxLayout(ringBox);
-	ringLay->setContentsMargins(0, 0, 0, 0);
-	ringLay->setSpacing(0);
-	smallLay->addWidget(ringBox);
 	const auto [largeBox, largeLay] = mkBox("Dialog.Section.CamLarge");
 	const auto [glassBox, glassLay] = mkBox("Dialog.Section.CamGlass");
-	auto *glassHint = new QLabel(page);
-	glassHint->setWordWrap(true);
-	glassLay->addWidget(glassHint);
-	glassLay->addSpacing(8);
 	buildCamGlassRows(glassBox, glassLay, largeBox, largeLay);
-
-	btnCamColor = new ColorButton(ringBox);
-	btnCamColor->setMinimumHeight(28);
-	btnCamColor->setToolTip(T("Dialog.CamColorTooltip"));
-	ringLay->addWidget(mkField(T("Dialog.CamColor"), btnCamColor));
-
-	spCamRing = new QSpinBox(page);
-	spCamRing->setRange(0, 60);
-	spCamRing->setSuffix(T("Unit.Pixels"));
-	spCamRing->setToolTip(T("Dialog.CamRingTooltip"));
-	spCamGlow = new QSpinBox(page);
-	spCamGlow->setRange(0, 150);
-	spCamGlow->setSingleStep(4);
-	spCamGlow->setSuffix(T("Unit.Pixels"));
-	spCamGlow->setToolTip(T("Dialog.CamGlowTooltip"));
-	spCamGlowPct = new QSpinBox(page);
-	spCamGlowPct->setRange(0, 100);
-	spCamGlowPct->setSingleStep(5);
-	spCamGlowPct->setSuffix(T("Unit.Percent"));
-	spCamGlowPct->setToolTip(T("Dialog.CamGlowStrengthTooltip"));
-	auto *camShapeRow = new QHBoxLayout;
-	camShapeRow->setSpacing(12);
-	camShapeRow->addWidget(mkField(T("Dialog.CamRing"), spCamRing), 1);
-	camShapeRow->addWidget(mkField(T("Dialog.CamGlow"), spCamGlow), 1);
-	camShapeRow->addWidget(mkField(T("Dialog.CamGlowStrength"), spCamGlowPct), 1);
-	ringLay->addLayout(camShapeRow);
-
-	/* Corner roundness: a slider and a number that follow each other, from sharp square corners to a circle. */
-	spCamCorner = new QSpinBox(page);
-	spCamCorner->setRange(0, 100);
-	spCamCorner->setSingleStep(5);
-	spCamCorner->setSuffix(T("Unit.Percent"));
-	spCamCorner->setToolTip(T("Dialog.CamCornerTooltip"));
-	slCamCorner = new QSlider(Qt::Horizontal, page);
-	slCamCorner->setRange(0, 100);
-	slCamCorner->setToolTip(T("Dialog.CamCornerTooltip"));
-	connect(slCamCorner, &QSlider::valueChanged, spCamCorner, &QSpinBox::setValue);
-	connect(spCamCorner, qOverload<int>(&QSpinBox::valueChanged), slCamCorner, &QSlider::setValue);
-	auto *camCornerRow = new QHBoxLayout;
-	camCornerRow->setSpacing(12);
-	camCornerRow->addWidget(mkField(T("Dialog.CamCorner"), spCamCorner), 1);
-	camCornerRow->addWidget(slCamCorner, 2, Qt::AlignBottom);
-	ringLay->addLayout(camCornerRow);
-
-	/* Drop shadow behind the whole shape (picture, ring and glow). */
-	chkCamShadow = new QCheckBox(T("Dialog.CamShadow"), page);
-	chkCamShadow->setToolTip(T("Dialog.CamShadowTooltip"));
-	ringLay->addWidget(chkCamShadow);
-	btnCamShadowColor = new ColorButton(page);
-	btnCamShadowColor->setMinimumHeight(28);
-	btnCamShadowColor->setToolTip(T("Dialog.CamShadowColorTooltip"));
-	auto mkShadowSpin = [page](int lo, int hi, int step, const QString &suffix, const QString &tip) {
-		auto *sp = new QSpinBox(page);
-		sp->setRange(lo, hi);
-		sp->setSingleStep(step);
-		sp->setSuffix(suffix);
-		sp->setToolTip(tip);
-		return sp;
-	};
-	spCamShadowBlur = mkShadowSpin(0, 80, 4, T("Unit.Pixels"), T("Dialog.CamShadowBlurTooltip"));
-	spCamShadowX = mkShadowSpin(-60, 60, 2, T("Unit.Pixels"), T("Dialog.CamShadowXTooltip"));
-	spCamShadowY = mkShadowSpin(-60, 60, 2, T("Unit.Pixels"), T("Dialog.CamShadowYTooltip"));
-	spCamShadowPct = mkShadowSpin(0, 100, 5, T("Unit.Percent"), T("Dialog.CamShadowStrengthTooltip"));
-	auto *camShadowRow = new QHBoxLayout;
-	camShadowRow->setSpacing(12);
-	camShadowRow->addWidget(mkField(T("Dialog.CamShadowColor"), btnCamShadowColor), 1);
-	camShadowRow->addWidget(mkField(T("Dialog.CamShadowBlur"), spCamShadowBlur), 1);
-	camShadowRow->addWidget(mkField(T("Dialog.CamShadowX"), spCamShadowX), 1);
-	camShadowRow->addWidget(mkField(T("Dialog.CamShadowY"), spCamShadowY), 1);
-	camShadowRow->addWidget(mkField(T("Dialog.CamShadowStrength"), spCamShadowPct), 1);
-	ringLay->addLayout(camShadowRow);
-	ringLay->addSpacing(6);
-
-	chkCamRainbow = new QCheckBox(T("Dialog.CamRainbow"), page);
-	chkCamRainbow->setToolTip(T("Dialog.FrameRainbowTooltip"));
-	spCamRainbowSec = new QSpinBox(page);
-	spCamRainbowSec->setRange(2, 120);
-	spCamRainbowSec->setSuffix(QStringLiteral(" s"));
-	spCamRainbowSec->setToolTip(T("Dialog.FrameRainbowSecTooltip"));
-	ringLay->addLayout(mkRainbowRow({chkCamRainbow}, spCamRainbowSec));
-	ringLay->addSpacing(6);
 
 	chkCamLayout = new QCheckBox(T("Dialog.CamLayout"), page);
 	chkCamLayout->setToolTip(T("Dialog.CamLayoutTooltip"));
@@ -1427,20 +1333,14 @@ void ZoominatorDialog::buildCamRingSection(QWidget *page, QVBoxLayout *lay)
 		[=](bool on) { onFollowToggled(btnCamZoomTake, btnCamIdleTake, on); });
 
 	/* The structured bindings are copied by name: lambdas cannot capture them directly. */
-	auto syncCamFields = [this, noFrameHint, glassHint, ringBox, smallW = smallBox, largeW = largeBox,
-			      glassW = glassBox]() {
-		const int style = cmbCamStyle->currentIndex();
-		const bool on = style != 0;
+	auto syncCamFields = [this, noFrameHint, smallW = smallBox, largeW = largeBox, glassW = glassBox]() {
+		const bool on = cmbCamStyle->currentIndex() != 0;
 		noFrameHint->setVisible(!on);
 		smallW->setVisible(on);
 		largeW->setVisible(on);
 		glassW->setVisible(on);
-		ringBox->setVisible(style == 1);
-		glassHint->setText(T(style == 1 ? "Dialog.CamGlassHint.Ring" : "Dialog.CamGlassHint.Glass"));
 		const bool placed = on && chkCamLayout->isChecked();
 		chkCamLayout->setEnabled(on);
-		chkCamRainbow->setEnabled(on);
-		spCamRainbowSec->setEnabled(on && chkCamRainbow->isChecked());
 		if (!placed) {
 			btnCamIdleTake->setChecked(false);
 			btnCamZoomTake->setChecked(false);
@@ -1449,22 +1349,10 @@ void ZoominatorDialog::buildCamRingSection(QWidget *page, QVBoxLayout *lay)
 				   (QWidget *)spCamZoomX, (QWidget *)spCamZoomY, (QWidget *)spCamZoomSize,
 				   (QWidget *)btnCamIdleTake, (QWidget *)btnCamZoomTake})
 			w->setEnabled(placed);
-		btnCamColor->setEnabled(on && !chkCamRainbow->isChecked());
-		spCamRing->setEnabled(on);
-		spCamGlow->setEnabled(on);
-		spCamGlowPct->setEnabled(on);
-		spCamCorner->setEnabled(on);
-		slCamCorner->setEnabled(on);
-		chkCamShadow->setEnabled(on);
-		for (QWidget *w : {(QWidget *)btnCamShadowColor, (QWidget *)spCamShadowBlur, (QWidget *)spCamShadowX,
-				   (QWidget *)spCamShadowY, (QWidget *)spCamShadowPct})
-			w->setEnabled(on && chkCamShadow->isChecked());
 	};
 	connect(cmbCamStyle, qOverload<int>(&QComboBox::currentIndexChanged), this,
 		[syncCamFields](int) { syncCamFields(); });
 	connect(chkCamLayout, &QCheckBox::toggled, this, [syncCamFields](bool) { syncCamFields(); });
-	connect(chkCamRainbow, &QCheckBox::toggled, this, [syncCamFields](bool) { syncCamFields(); });
-	connect(chkCamShadow, &QCheckBox::toggled, this, [syncCamFields](bool) { syncCamFields(); });
 	syncCamFields();
 }
 
@@ -1472,17 +1360,30 @@ void ZoominatorDialog::buildCamRingSection(QWidget *page, QVBoxLayout *lay)
  * moves and a button to try it go in the large window's box. */
 void ZoominatorDialog::buildCamGlassRows(QWidget *page, QVBoxLayout *lay, QWidget *largePage, QVBoxLayout *largeLay)
 {
+	chkCamSingleColor = new QCheckBox(T("Dialog.CamSingleColor"), page);
+	lay->addWidget(chkCamSingleColor);
+	lay->addSpacing(6);
 	auto *colors = new QHBoxLayout;
 	colors->setSpacing(12);
 	const char *names[] = {"Stage.ColorA", "Stage.ColorB", "Stage.ColorC"};
+	QWidget *fields[3] = {};
 	for (int i = 0; i < 3; ++i) {
 		QPushButton *button = new ColorButton(page);
 		button->setMinimumHeight(28);
 		connect(button, &QPushButton::clicked, this, [this, button]() { chooseFrameColor(button); });
-		colors->addWidget(mkField(T(names[i]), button), 1);
+		fields[i] = mkField(T(names[i]), button);
+		colors->addWidget(fields[i], 1);
 		btnGlassColor[i] = button;
 	}
 	lay->addLayout(colors);
+	/* With one color there is nothing "first" about it, and the other two are not used. */
+	connect(chkCamSingleColor, &QCheckBox::toggled, this,
+		[a = fields[0], b = fields[1], c = fields[2]](bool single) {
+			if (auto *label = a->findChild<QLabel *>())
+				label->setText(T(single ? "Dialog.CamColorOne" : "Stage.ColorA"));
+			b->setVisible(!single);
+			c->setVisible(!single);
+		});
 
 	const auto spin = [page](int lo, int hi, int step, const QString &suffix) {
 		auto *box = new QSpinBox(page);
@@ -2620,7 +2521,8 @@ void ZoominatorDialog::loadFromController()
 		chkFrameBorderRainbow->setChecked(c.frame.borderRainbow);
 		spFrameRainbowSec->setValue(c.frame.rainbowSec);
 		syncFrameFields();
-		cmbCamStyle->setCurrentIndex(c.cam.glass ? 2 : c.cam.ringEnabled ? 1 : 0);
+		cmbCamStyle->setCurrentIndex(c.cam.ringEnabled ? 1 : 0);
+		chkCamSingleColor->setChecked(c.cam.singleColor);
 		setColorButton(btnGlassColor[0], c.cam.glassColorA);
 		setColorButton(btnGlassColor[1], c.cam.glassColorB);
 		setColorButton(btnGlassColor[2], c.cam.glassColorC);
@@ -2633,20 +2535,7 @@ void ZoominatorDialog::loadFromController()
 		spFullW->setValue(c.cam.fullW);
 		spFullH->setValue(c.cam.fullH);
 		spFullY->setValue(c.cam.fullY);
-		setColorButton(btnCamColor, c.cam.ringColor);
-		spCamRing->setValue(c.cam.ringPx);
-		spCamGlow->setValue(c.cam.glowPx);
-		spCamGlowPct->setValue(c.cam.glowPct);
-		spCamCorner->setValue(c.cam.cornerPct);
-		chkCamShadow->setChecked(c.cam.shadow);
-		setColorButton(btnCamShadowColor, c.cam.shadowColor);
-		spCamShadowBlur->setValue(c.cam.shadowBlur);
-		spCamShadowX->setValue(c.cam.shadowX);
-		spCamShadowY->setValue(c.cam.shadowY);
-		spCamShadowPct->setValue(c.cam.shadowPct);
 		chkCamLayout->setChecked(c.cam.layoutEnabled);
-		chkCamRainbow->setChecked(c.cam.rainbow);
-		spCamRainbowSec->setValue(c.cam.rainbowSec);
 		spCamIdleX->setValue(c.cam.idleX);
 		spCamIdleY->setValue(c.cam.idleY);
 		spCamIdleSize->setValue(c.cam.idleSize);
@@ -2818,7 +2707,7 @@ void ZoominatorDialog::applyToController()
 	c.frame.borderRainbow = chkFrameBorderRainbow->isChecked();
 	c.frame.rainbowSec = spFrameRainbowSec->value();
 	c.cam.ringEnabled = cmbCamStyle->currentIndex() != 0;
-	c.cam.glass = cmbCamStyle->currentIndex() == 2;
+	c.cam.singleColor = chkCamSingleColor->isChecked();
 	c.cam.glassColorA = (uint32_t)btnGlassColor[0]->property("rgba").toUInt();
 	c.cam.glassColorB = (uint32_t)btnGlassColor[1]->property("rgba").toUInt();
 	c.cam.glassColorC = (uint32_t)btnGlassColor[2]->property("rgba").toUInt();
@@ -2831,24 +2720,11 @@ void ZoominatorDialog::applyToController()
 	c.cam.fullW = spFullW->value();
 	c.cam.fullH = spFullH->value();
 	c.cam.fullY = spFullY->value();
-	/* Either frame style puts the large window's source in the scene, so that Alt+0 works. */
+	/* The frame style puts the large window's source in the scene, so that Alt+0 works. */
 	if (c.cam.ringEnabled)
 		zoominator_add_to_current_scene("zoominator_cam_stage", "Stage.Name");
 	c.cam.sourceName = cmbCamSource->currentData().toString();
-	c.cam.ringColor = (uint32_t)btnCamColor->property("rgba").toUInt();
-	c.cam.ringPx = spCamRing->value();
-	c.cam.glowPx = spCamGlow->value();
-	c.cam.glowPct = spCamGlowPct->value();
-	c.cam.cornerPct = spCamCorner->value();
-	c.cam.shadow = chkCamShadow->isChecked();
-	c.cam.shadowColor = (uint32_t)btnCamShadowColor->property("rgba").toUInt();
-	c.cam.shadowBlur = spCamShadowBlur->value();
-	c.cam.shadowX = spCamShadowX->value();
-	c.cam.shadowY = spCamShadowY->value();
-	c.cam.shadowPct = spCamShadowPct->value();
 	c.cam.layoutEnabled = chkCamLayout->isChecked();
-	c.cam.rainbow = chkCamRainbow->isChecked();
-	c.cam.rainbowSec = spCamRainbowSec->value();
 	c.cam.idleX = spCamIdleX->value();
 	c.cam.idleY = spCamIdleY->value();
 	c.cam.idleSize = spCamIdleSize->value();

@@ -196,30 +196,17 @@ public:
 	/* While typing in auto mode, follow the text caret instead of the mouse (Windows). */
 	bool caretFollow = true;
 
-	/* Webcam ring: turns the chosen source (a phone camera, a webcam) into a circle with a ring and glow, and
-	 * scales it with the zoom. */
+	/* Webcam frame: cuts the chosen source (a phone camera, a webcam) to a rounded glass window, and scales it
+	 * with the zoom. */
 	struct CamSettings {
-		/* Frame style: none (both false), ring (ringEnabled), glass window (both). Either frame cuts the picture to
-		 * the square shape and allows placing it by numbers. */
+		/* The glass window frame is on. It also allows placing the webcam by numbers. The name is the one the
+		 * setting has always been saved under, so a setup that used the old ring style gets the glass window. */
 		bool ringEnabled = false;
-		bool glass = false;
+		bool singleColor = false; /* the whole frame in the first color */
 		uint32_t glassColorA = 0xFF7C4DFF, glassColorB = 0xFF2EE0E6, glassColorC = 0xFFFF4DB0;
 		int glassRim = 10, glassGlow = 70, glassGlowPct = 80, glassCorner = 55, glassSwing = 8, glassMs = 700;
 		int fullW = 90, fullH = 60, fullY = 50;
 		QString sourceName;
-		uint32_t ringColor = 0xFF2EA8DC;
-		int ringPx = 6;
-		int glowPx = 28;
-		int glowPct = 80;
-		int cornerPct = 100; /* corner roundness: 100 = circle, 0 = square */
-		bool shadow = false; /* drop shadow behind the webcam shape */
-		uint32_t shadowColor = 0xFF000000;
-		int shadowBlur = 24;
-		int shadowX = 0;
-		int shadowY = 12;
-		int shadowPct = 50;
-		bool rainbow = false; /* ring and glow cycle round the colour wheel */
-		int rainbowSec = 10;  /* seconds for one full turn */
 		/* Webcam placed by numbers: centre and outer diameter in canvas pixels, for the resting view and for full
 		 * zoom. */
 		bool layoutEnabled = false;
