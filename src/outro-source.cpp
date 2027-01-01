@@ -436,10 +436,10 @@ void buildTextures(Data *d, int cw, int ch)
 {
 	const Look &look = d->look;
 	/* A plain text face in two weights, as the app being copied uses. */
-	char *path = obs_module_file("fonts/Vazirmatn-Regular.ttf");
+	char *path = obs_module_file("fonts/Arad-Regular.ttf");
 	const QString plain = fontFamilyOfFile(QString::fromUtf8(path ? path : ""));
 	bfree(path);
-	path = obs_module_file("fonts/Vazirmatn-SemiBold.ttf");
+	path = obs_module_file("fonts/Arad-SemiBold.ttf");
 	const QString strong = fontFamilyOfFile(QString::fromUtf8(path ? path : ""));
 	bfree(path);
 
