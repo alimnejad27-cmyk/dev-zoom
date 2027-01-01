@@ -183,8 +183,8 @@ private:
 	QSpinBox *spFrameRadius = nullptr;
 	QSpinBox *spFrameGlow = nullptr;
 	QSpinBox *spFrameGlowPct = nullptr;
-	QCheckBox *chkFrameBgRainbow = nullptr;
-	QCheckBox *chkFrameBorderRainbow = nullptr;
+	QPushButton *btnFrameBgRainbow = nullptr;     /* checked = ARGB */
+	QPushButton *btnFrameBorderRainbow = nullptr; /* checked = ARGB */
 	QSpinBox *spFrameRainbowSec = nullptr;
 	void syncFrameFields();
 	QCheckBox *chkFocus = nullptr;
@@ -209,7 +209,7 @@ private:
 	QSpinBox *spCursorRingSize = nullptr;
 	QSpinBox *spCursorRingPx = nullptr;
 	QPushButton *btnCursorRingColor = nullptr;
-	QCheckBox *chkCursorRingRainbow = nullptr;
+	QPushButton *btnCursorRingRainbow = nullptr; /* checked = ARGB */
 	QSpinBox *spCursorRingSec = nullptr;
 	QCheckBox *chkKeyDisplay = nullptr;
 	QCheckBox *chkKeyDisplayAll = nullptr;

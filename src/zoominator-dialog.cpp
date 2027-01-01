@@ -59,6 +59,7 @@ void signal_handler_disconnect(struct signal_handler *handler, const char *signa
 #include <QSet>
 #include <QSlider>
 #include <QSpinBox>
+#include <QStackedWidget>
 #include <QTabWidget>
 #include <QTimer>
 #include <QVariantAnimation>
@@ -138,31 +139,42 @@ static QWidget *mkField(const QString &labelText, QWidget *input)
 	return container;
 }
 
-/* A rainbow row laid out like the three-column rows around it: the checkbox(es) in the first column, the cycle time
- * field (label above, spin box below) in the second, and the third left empty. The checkbox text is level with the
- * spin box. */
-static QHBoxLayout *mkRainbowRow(const QList<QCheckBox *> &boxes, QSpinBox *spin)
+/* "Single color | ARGB": two buttons of which one is down. The ARGB one is returned through argb and carries the
+ * setting: checked means ARGB. */
+static QWidget *mkColorMode(QPushButton *&argb, const QString &tip)
 {
-	auto *row = new QHBoxLayout;
-	row->setSpacing(12);
-	auto *boxColumn = new QWidget;
-	auto *col = new QVBoxLayout(boxColumn);
-	col->setContentsMargins(0, 0, 0, 0);
-	col->setSpacing(4);
-	for (QCheckBox *box : boxes) {
-		box->setMinimumHeight(spin->sizeHint().height());
-		col->addWidget(box);
+	auto *box = new QWidget;
+	auto *h = new QHBoxLayout(box);
+	h->setContentsMargins(0, 0, 0, 0);
+	h->setSpacing(0);
+	auto *single = new QPushButton(T("Dialog.ColorMode.Single"), box);
+	argb = new QPushButton(T("Dialog.ColorMode.Argb"), box);
+	for (QPushButton *button : {single, argb}) {
+		button->setCheckable(true);
+		button->setAutoDefault(false);
+		button->setMinimumHeight(28);
+		h->addWidget(button, 1);
 	}
-	/* Bottom-aligned, so the last checkbox is level with the spin box next to it. */
-	row->addWidget(boxColumn, 1, Qt::AlignBottom);
-	row->addWidget(mkField(T("Dialog.FrameRainbowSec"), spin), 1, Qt::AlignBottom);
-	/* The empty third column, sized like a field so the columns line up with the rows above. */
-	auto *emptyColumn = new QWidget;
-	emptyColumn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-	emptyColumn->setFixedHeight(0);
-	emptyColumn->setMinimumWidth(spin->minimumSizeHint().width());
-	row->addWidget(emptyColumn, 1);
-	return row;
+	single->setChecked(true);
+	argb->setToolTip(tip);
+	QPushButton *other = argb;
+	QObject::connect(other, &QPushButton::toggled, single, [single](bool on) { single->setChecked(!on); });
+	/* Clicking the button that is already down must not lift it. */
+	QObject::connect(other, &QPushButton::clicked, other, [other]() { other->setChecked(true); });
+	QObject::connect(single, &QPushButton::clicked, single, [single, other]() {
+		other->setChecked(false);
+		single->setChecked(true);
+	});
+	return box;
+}
+
+/* A field that is hidden keeps its place, so its neighbours do not jump when a mode changes. */
+static QWidget *keepPlace(QWidget *field)
+{
+	QSizePolicy policy = field->sizePolicy();
+	policy.setRetainSizeWhenHidden(true);
+	field->setSizePolicy(policy);
+	return field;
 }
 
 static QScrollArea *wrapScrollable(QWidget *page)
@@ -1108,20 +1120,36 @@ void ZoominatorDialog::buildFrameSection(QWidget *page, QVBoxLayout *lay)
 	spFrameBgAngle->setSuffix(QString::fromUtf8("\xC2\xB0"));
 	spFrameBgAngle->setToolTip(T("Dialog.FrameBgAngleTooltip"));
 
-	/* The three colour buttons sit side by side; the background style and angle come under them. */
-	auto *frameColorRow = new QHBoxLayout;
-	frameColorRow->setSpacing(12);
-	frameColorRow->addWidget(mkField(T("Dialog.FrameColor"), btnFrameColor), 1);
-	frameColorRow->addWidget(mkField(T("Dialog.FrameBg"), btnFrameBg), 1);
-	frameColorRow->addWidget(mkField(T("Dialog.FrameBg2"), btnFrameBg2), 1);
-	lay->addLayout(frameColorRow);
+	QWidget *borderMode = mkColorMode(btnFrameBorderRainbow, T("Dialog.FrameRainbowTooltip"));
+	QWidget *bgMode = mkColorMode(btnFrameBgRainbow, T("Dialog.FrameRainbowTooltip"));
 
-	auto *frameGradRow = new QHBoxLayout;
-	frameGradRow->setSpacing(12);
-	frameGradRow->addWidget(mkField(T("Dialog.FrameBgMode"), cmbFrameBgMode), 1);
-	frameGradRow->addWidget(mkField(T("Dialog.FrameBgAngle"), spFrameBgAngle), 1);
-	frameGradRow->addStretch(1);
-	lay->addLayout(frameGradRow);
+	cmbFrameBgMode->setMinimumHeight(28);
+	spFrameBgAngle->setMinimumHeight(28);
+
+	/* The border's colour first, then the background: its style, its mode and its colours. */
+	auto *borderRow = new QHBoxLayout;
+	borderRow->setSpacing(12);
+	borderRow->addWidget(mkField(T("Dialog.FrameBorderMode"), borderMode), 1);
+	borderRow->addWidget(keepPlace(mkField(T("Dialog.FrameColor"), btnFrameColor)), 1);
+	borderRow->addStretch(1);
+	lay->addLayout(borderRow);
+
+	auto *bgRow = new QHBoxLayout;
+	bgRow->setSpacing(12);
+	bgRow->addWidget(mkField(T("Dialog.FrameBgMode"), cmbFrameBgMode), 1);
+	bgRow->addWidget(keepPlace(mkField(T("Dialog.FrameBgColorMode"), bgMode)), 1);
+	bgRow->addStretch(1);
+	lay->addLayout(bgRow);
+
+	/* In a box of its own, so that the whole row goes away with ARGB. */
+	auto *bgColorBox = new QWidget(page);
+	auto *bgColorRow = new QHBoxLayout(bgColorBox);
+	bgColorRow->setContentsMargins(0, 0, 0, 0);
+	bgColorRow->setSpacing(12);
+	bgColorRow->addWidget(keepPlace(mkField(T("Dialog.FrameBg"), btnFrameBg)), 1);
+	bgColorRow->addWidget(keepPlace(mkField(T("Dialog.FrameBg2"), btnFrameBg2)), 1);
+	bgColorRow->addWidget(keepPlace(mkField(T("Dialog.FrameBgAngle"), spFrameBgAngle)), 1);
+	lay->addWidget(bgColorBox);
 
 	spFrameBorder = new QSpinBox(page);
 	spFrameBorder->setRange(0, 80);
@@ -1151,21 +1179,21 @@ void ZoominatorDialog::buildFrameSection(QWidget *page, QVBoxLayout *lay)
 	frameShapeRow->addWidget(mkField(T("Dialog.FrameGlowStrength"), spFrameGlowPct), 1);
 	lay->addLayout(frameShapeRow);
 
-	chkFrameBgRainbow = new QCheckBox(T("Dialog.FrameBgRainbow"), page);
-	chkFrameBgRainbow->setToolTip(T("Dialog.FrameRainbowTooltip"));
-	chkFrameBorderRainbow = new QCheckBox(T("Dialog.FrameBorderRainbow"), page);
-	chkFrameBorderRainbow->setToolTip(T("Dialog.FrameRainbowTooltip"));
 	spFrameRainbowSec = new QSpinBox(page);
 	spFrameRainbowSec->setRange(2, 120);
 	spFrameRainbowSec->setSuffix(QStringLiteral(" s"));
 	spFrameRainbowSec->setToolTip(T("Dialog.FrameRainbowSecTooltip"));
-	lay->addLayout(mkRainbowRow({chkFrameBgRainbow, chkFrameBorderRainbow}, spFrameRainbowSec));
+	auto *cycleRow = new QHBoxLayout;
+	cycleRow->setSpacing(12);
+	cycleRow->addWidget(mkField(T("Dialog.FrameRainbowSec"), spFrameRainbowSec), 1);
+	cycleRow->addStretch(2);
+	lay->addLayout(cycleRow);
 
 	lay->addSpacing(10);
 
 	connect(chkFrame, &QCheckBox::toggled, this, [this](bool) { syncFrameFields(); });
-	connect(chkFrameBgRainbow, &QCheckBox::toggled, this, [this](bool) { syncFrameFields(); });
-	connect(chkFrameBorderRainbow, &QCheckBox::toggled, this, [this](bool) { syncFrameFields(); });
+	connect(btnFrameBgRainbow, &QPushButton::toggled, this, [this](bool) { syncFrameFields(); });
+	connect(btnFrameBorderRainbow, &QPushButton::toggled, this, [this](bool) { syncFrameFields(); });
 	connect(cmbFrameBgMode, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
 		[this](int) { syncFrameFields(); });
 	syncFrameFields();
@@ -1177,21 +1205,29 @@ void ZoominatorDialog::syncFrameFields()
 	/* Glass makes its own background, tinted by the background colour; border and glow work as in the other styles. */
 	const int mode = cmbFrameBgMode->currentData().toInt();
 	const bool plain = on && mode != 3;
-	/* A rainbow replaces the colours it covers, so those fields are not used. */
-	const bool bgColours = plain && !chkFrameBgRainbow->isChecked();
+	/* ARGB replaces the colours it covers, so only the fields of the chosen mode are shown. Each field is the
+	 * parent of its widget: hiding it takes the label with it. */
+	const bool bgArgb = mode != 3 && btnFrameBgRainbow->isChecked();
+	const bool borderArgb = btnFrameBorderRainbow->isChecked();
+	btnFrameColor->parentWidget()->setVisible(!borderArgb);
+	btnFrameBgRainbow->parentWidget()->parentWidget()->setVisible(mode != 3);
+	btnFrameBg->parentWidget()->parentWidget()->setVisible(!bgArgb);
+	btnFrameBg2->parentWidget()->setVisible(mode != 3);
+	spFrameBgAngle->parentWidget()->setVisible(mode != 3);
+	spFrameRainbowSec->parentWidget()->setVisible(bgArgb || borderArgb);
+
 	cmbFrameBgMode->setEnabled(on);
-	btnFrameColor->setEnabled(on && !chkFrameBorderRainbow->isChecked());
-	btnFrameBg->setEnabled(bgColours || (on && mode == 3));
-	btnFrameBg2->setEnabled(bgColours && mode != 0);
-	spFrameBgAngle->setEnabled(bgColours && mode == 1);
+	btnFrameColor->setEnabled(on);
+	btnFrameBg->setEnabled(on);
+	btnFrameBg2->setEnabled(plain && mode != 0);
+	spFrameBgAngle->setEnabled(plain && mode == 1);
 	spFrameBorder->setEnabled(on);
 	spFrameRadius->setEnabled(on);
 	spFrameGlow->setEnabled(on);
 	spFrameGlowPct->setEnabled(on);
-	chkFrameBgRainbow->setEnabled(plain);
-	chkFrameBorderRainbow->setEnabled(on);
-	spFrameRainbowSec->setEnabled((plain && chkFrameBgRainbow->isChecked()) ||
-				      (on && chkFrameBorderRainbow->isChecked()));
+	btnFrameBgRainbow->parentWidget()->setEnabled(plain);
+	btnFrameBorderRainbow->parentWidget()->setEnabled(on);
+	spFrameRainbowSec->setEnabled(on);
 }
 
 void ZoominatorDialog::buildCamRingSection(QWidget *page, QVBoxLayout *lay)
@@ -1693,29 +1729,38 @@ void ZoominatorDialog::buildCursorRingSection(QWidget *page, QVBoxLayout *lay)
 	cursorRingRow->setSpacing(12);
 	cursorRingRow->addWidget(mkField(T("Dialog.CursorRingSize"), spCursorRingSize), 1);
 	cursorRingRow->addWidget(mkField(T("Dialog.CursorRingThickness"), spCursorRingPx), 1);
-	cursorRingRow->addWidget(mkField(T("Dialog.CursorRingColor"), btnCursorRingColor), 1);
+	cursorRingRow->addStretch(1);
 	lay->addLayout(cursorRingRow);
 
-	chkCursorRingRainbow = new QCheckBox(T("Dialog.CursorRingRainbow"), page);
-	chkCursorRingRainbow->setToolTip(T("Dialog.FrameRainbowTooltip"));
+	QWidget *ringMode = mkColorMode(btnCursorRingRainbow, T("Dialog.FrameRainbowTooltip"));
 	spCursorRingSec = new QSpinBox(page);
 	spCursorRingSec->setRange(2, 120);
 	spCursorRingSec->setSuffix(QStringLiteral(" s"));
 	spCursorRingSec->setToolTip(T("Dialog.FrameRainbowSecTooltip"));
-	lay->addLayout(mkRainbowRow({chkCursorRingRainbow}, spCursorRingSec));
+	/* The second column holds the color or, with ARGB, the cycle time. */
+	auto *ringValue = new QStackedWidget(page);
+	ringValue->addWidget(mkField(T("Dialog.CursorRingColor"), btnCursorRingColor));
+	ringValue->addWidget(mkField(T("Dialog.FrameRainbowSec"), spCursorRingSec));
+	ringValue->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+	auto *ringModeRow = new QHBoxLayout;
+	ringModeRow->setSpacing(12);
+	ringModeRow->addWidget(mkField(T("Dialog.CursorRingColorMode"), ringMode), 1);
+	ringModeRow->addWidget(ringValue, 1);
+	ringModeRow->addStretch(1);
+	lay->addLayout(ringModeRow);
 
-	auto syncCursorRingFields = [this]() {
+	auto syncCursorRingFields = [this, ringValue, ringMode]() {
 		const bool on = chkCursorRing->isChecked();
-		const bool rb = chkCursorRingRainbow->isChecked();
+		const bool rb = btnCursorRingRainbow->isChecked();
 		chkCursorRingIdle->setEnabled(on);
 		spCursorRingSize->setEnabled(on);
 		spCursorRingPx->setEnabled(on);
-		btnCursorRingColor->setEnabled(on && !rb);
-		chkCursorRingRainbow->setEnabled(on);
-		spCursorRingSec->setEnabled(on && rb);
+		ringValue->setCurrentIndex(rb ? 1 : 0);
+		ringValue->setEnabled(on);
+		ringMode->setEnabled(on);
 	};
 	connect(chkCursorRing, &QCheckBox::toggled, this, [syncCursorRingFields](bool) { syncCursorRingFields(); });
-	connect(chkCursorRingRainbow, &QCheckBox::toggled, this,
+	connect(btnCursorRingRainbow, &QPushButton::toggled, this,
 		[syncCursorRingFields](bool) { syncCursorRingFields(); });
 	syncCursorRingFields();
 	lay->addSpacing(10);
@@ -2517,8 +2562,8 @@ void ZoominatorDialog::loadFromController()
 		spFrameRadius->setValue(c.frame.radiusPx);
 		spFrameGlow->setValue(c.frame.glowPx);
 		spFrameGlowPct->setValue(c.frame.glowPct);
-		chkFrameBgRainbow->setChecked(c.frame.bgRainbow);
-		chkFrameBorderRainbow->setChecked(c.frame.borderRainbow);
+		btnFrameBgRainbow->setChecked(c.frame.bgRainbow);
+		btnFrameBorderRainbow->setChecked(c.frame.borderRainbow);
 		spFrameRainbowSec->setValue(c.frame.rainbowSec);
 		syncFrameFields();
 		cmbCamStyle->setCurrentIndex(c.cam.ringEnabled ? 1 : 0);
@@ -2557,14 +2602,11 @@ void ZoominatorDialog::loadFromController()
 		spCursorRingSize->setValue(c.cursorRing.size);
 		spCursorRingPx->setValue(c.cursorRing.px);
 		setColorButton(btnCursorRingColor, c.cursorRing.color);
-		chkCursorRingRainbow->setChecked(c.cursorRing.rainbow);
+		btnCursorRingRainbow->setChecked(c.cursorRing.rainbow);
 		spCursorRingSec->setValue(c.cursorRing.sec);
 		chkCursorRingIdle->setEnabled(c.cursorRing.enabled);
 		spCursorRingSize->setEnabled(c.cursorRing.enabled);
 		spCursorRingPx->setEnabled(c.cursorRing.enabled);
-		btnCursorRingColor->setEnabled(c.cursorRing.enabled && !c.cursorRing.rainbow);
-		chkCursorRingRainbow->setEnabled(c.cursorRing.enabled);
-		spCursorRingSec->setEnabled(c.cursorRing.enabled && c.cursorRing.rainbow);
 		chkKeyDisplay->setChecked(c.keys.enabled);
 		chkKeyDisplayAll->setChecked(c.keys.all);
 		spKeyDisplaySize->setValue(c.keys.size);
@@ -2703,8 +2745,8 @@ void ZoominatorDialog::applyToController()
 	c.frame.radiusPx = spFrameRadius->value();
 	c.frame.glowPx = spFrameGlow->value();
 	c.frame.glowPct = spFrameGlowPct->value();
-	c.frame.bgRainbow = chkFrameBgRainbow->isChecked();
-	c.frame.borderRainbow = chkFrameBorderRainbow->isChecked();
+	c.frame.bgRainbow = btnFrameBgRainbow->isChecked();
+	c.frame.borderRainbow = btnFrameBorderRainbow->isChecked();
 	c.frame.rainbowSec = spFrameRainbowSec->value();
 	c.cam.ringEnabled = cmbCamStyle->currentIndex() != 0;
 	c.cam.singleColor = chkCamSingleColor->isChecked();
@@ -2747,7 +2789,7 @@ void ZoominatorDialog::applyToController()
 	c.cursorRing.size = spCursorRingSize->value();
 	c.cursorRing.px = spCursorRingPx->value();
 	c.cursorRing.color = (uint32_t)btnCursorRingColor->property("rgba").toUInt();
-	c.cursorRing.rainbow = chkCursorRingRainbow->isChecked();
+	c.cursorRing.rainbow = btnCursorRingRainbow->isChecked();
 	c.cursorRing.sec = spCursorRingSec->value();
 	c.keys.enabled = chkKeyDisplay->isChecked();
 	c.keys.all = chkKeyDisplayAll->isChecked();
