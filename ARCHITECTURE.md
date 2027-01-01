@@ -13,7 +13,9 @@ over several files so each can be read on its own.
 - **Main/Qt thread** (`onTick`, a 16 ms timer): owns everything that changes the
   scene graph: overlays, filters, capturing and restoring items, saving settings.
 - **Input hooks** (Windows/macOS/Linux): call into the controller, which only sets
-  flags and timestamps.
+  flags and timestamps. On Windows the hooks have a thread of their own that only
+  queues each event to the main thread; anything it must decide at once (swallowing
+  the wheel) comes from atomics the main thread publishes (`publishHookState`).
 - **Caret worker** (`caret-locator`, Windows): polls the focused app for its text
   caret while the user types.
 
@@ -48,8 +50,8 @@ over several files so each can be read on its own.
 | `zoominator-quick-titles.cpp` | Small window, opened by a hotkey, for writing the feature titles |
 | `outro-source.cpp/.hpp`, `data/outro.effect` | Outro: closing shot started by a hotkey; comes over the scene (behind the scene's Split Overlay, asked through its `cover` proc, or from the bottom) and draws a direct-message chat, with the webcam (or, without a picture from it, the page picture) rendered into circles (the scene item is not moved). Plays the chat sounds (`data/sounds/chat_*.wav`, channels 51 to 53). `zoominator_outro::active` pauses the layer ordering and the webcam layout |
 | `cam-stage-source.cpp/.hpp`, `data/cam_stage.effect` | Webcam window (frame style "Glass window"; settings from the controller through `configure`): a glass window with a turning colored rim over the webcam's own place, shown by itself; a hotkey grows it to a large window and back. Reads the webcam item's transform, never moves it; draws the picture without the camera ring filter (`zoominator_camring::bypass`), which otherwise cuts the webcam underneath to the same shape |
-| `zoominator-phone.cpp/.hpp` | The phone as webcam: reconnects the DroidCam source by pressing its own `connect` / `refresh` property buttons; one try at OBS start if there is no picture. `reconnect()` blocks the UI thread, which serves the low-level input hooks: never call it on a timer |
-| `zoominator-input.cpp` | Global keyboard/mouse hooks (per platform) and install/uninstall |
+| `zoominator-phone.cpp/.hpp` | The phone as webcam: reconnects the DroidCam source by pressing its own `connect` / `refresh` property buttons; one try at OBS start if there is no picture. `reconnect()` blocks the UI thread, which serves the settings window: never call it on a timer |
+| `zoominator-input.cpp` | Global keyboard/mouse hooks (per platform) and install/uninstall. On Windows they run on their own thread and only hand events to the main thread, so a busy UI does not stall the pointer |
 | `zoominator-triggers.cpp` | What a trigger does: start/stop zoom, automatic mode, pause, follow toggle |
 | `zoominator-hotkeys.cpp` | Key sequences -> virtual keys; builds trigger state from settings |
 | `zoominator-dialog.cpp/.hpp` | The settings window |

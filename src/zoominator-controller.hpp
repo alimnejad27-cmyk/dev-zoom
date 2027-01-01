@@ -423,7 +423,7 @@ private:
 	void beginWheelZoomGesture();
 	void adjustActiveZoomFromWheel(int direction, int steps = 1);
 	bool usesWheelZoomGesture() const;
-	bool wheelModifierHeld() const;
+	void publishHookState(); /* zoominator-input.cpp */
 	void wheelZoom(int direction, int steps = 1);
 	bool zoomedView() const;
 	void startIdlePan();
@@ -835,8 +835,15 @@ private:
 	static LRESULT CALLBACK kb_hook_proc(int nCode, WPARAM wParam, LPARAM lParam);
 	static LRESULT CALLBACK mouse_hook_proc(int nCode, WPARAM wParam, LPARAM lParam);
 
-	void *keyboardHook = nullptr;
+	void *keyboardHook = nullptr; /* set and cleared by the hook thread */
 	void *mouseHook = nullptr;
+	std::atomic<int> hookWheelModifier{0}; /* 0 off, 1 Ctrl, 2 Shift, 3 Alt */
+	std::atomic<bool> hookSpotlightWheel{false};
+	void startHookThread();
+	void stopHookThread();
+	/* Main thread: what the hooks saw. */
+	void handleKeyEvent(int vk, bool down);
+	void handleMouseEvent(unsigned int message, unsigned short mouseData, int spotlightSteps, int zoomSteps);
 #elif defined(__APPLE__)
 	static CGEventRef eventTapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon);
 	CFMachPortRef eventTap = nullptr;

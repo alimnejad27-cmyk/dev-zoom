@@ -334,7 +334,10 @@ ZoominatorController::ZoominatorController()
 	tickTimer.setTimerType(Qt::PreciseTimer);
 	connect(&tickTimer, &QTimer::timeout, this, &ZoominatorController::onTick);
 	hudTimer.setInterval(100);
-	connect(&hudTimer, &QTimer::timeout, this, [this]() { refreshHud(); });
+	connect(&hudTimer, &QTimer::timeout, this, [this]() {
+		refreshHud();
+		publishHookState();
+	});
 	hudTimer.start();
 	countdownRt.timer.setInterval(1000);
 	connect(&countdownRt.timer, &QTimer::timeout, this, [this]() { onCountdownTick(); });
